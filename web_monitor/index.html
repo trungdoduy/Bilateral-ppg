@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Giám Sát PPG Song Phương 2 Tay — ESP32-S3</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --panel: #ffffff;
+      --panel-2: #f8fafc;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --blue: #0284c7;
+      --red: #e11d48;
+      --orange: #ea580c;
+      --green: #059669;
+      --amber: #d97706;
+      --danger: #dc2626;
+      --accent: #4f46e5;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px 18px;
+    }
+
+    /* Header & Toolbar */
+    .topbar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 8px rgba(147, 164, 191, 0.4);
+    }
+
+    .brand-dot.live { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .brand-dot.calib { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .brand .sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    input[type="text"], select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    input[type="text"]:focus, select:focus {
+      border-color: var(--blue);
+    }
+
+    .port-input { width: 105px; }
+    .playback-select { max-width: 240px; }
+    .rec-input { width: 105px; }
+
+    label.chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+
+    button:hover:not(:disabled) {
+      background: #e2e8f0;
+      border-color: #94a3b8;
+    }
+
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #2563eb; border-color: #1d4ed8; color: #ffffff; }
+    button.primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1e40af; }
+    button.danger { background: #dc2626; border-color: #b91c1c; color: #ffffff; }
+    button.danger:hover:not(:disabled) { background: #b91c1c; border-color: #991b1b; }
+    button.rec-active { background: #dc2626; border-color: #b91c1c; color: #ffffff; animation: pulse 1.2s infinite; }
+    button.rec-delay { background: #d97706; border-color: #b45309; color: #ffffff; }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+    }
+
+    /* Guided Hand Identification Banner */
+    .wizard-banner {
+      background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%);
+      border: 1px solid #93c5fd;
+      border-radius: 12px;
+      padding: 12px 16px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .wizard-banner.monitoring {
+      background: var(--panel);
+      border-color: var(--border);
+      padding: 9px 14px;
+    }
+
+    .wizard-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .wizard-msg {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .wizard-warn {
+      font-size: 12.5px;
+      color: var(--amber);
+      font-weight: 600;
+    }
+
+    .wizard-steps {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .step-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: var(--panel-2);
+    }
+
+    .step-pill.active {
+      border-color: #f59e0b;
+      color: #b45309;
+      background: #fef3c7;
+    }
+
+    .step-pill.done {
+      border-color: #10b981;
+      color: #047857;
+      background: #d1fae5;
+    }
+
+    .progress-track {
+      height: 7px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #cbd5e1;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--blue), var(--green));
+      transition: width 0.08s linear;
+    }
+
+    .sensor-health-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .sensor-chip {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      gap: 8px;
+    }
+
+    .sensor-chip.contact { border-color: var(--green); background: #f0fdf4; }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: var(--muted);
+    }
+    .badge.ok { background: #d1fae5; color: #047857; }
+    .badge.warn { background: #fef3c7; color: #b45309; }
+    .badge.bad { background: #fee2e2; color: #b91c1c; }
+    .badge.left { background: #e0f2fe; color: #0369a1; }
+    .badge.right { background: #ffe4e6; color: #be123c; }
+
+    /* Main Content Grid */
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr);
+      gap: 12px;
+      flex: 1;
+    }
+
+    @media (max-width: 1100px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    .charts-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .chart-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px 12px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      min-height: 245px;
+    }
+
+    .chart-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chart-title {
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 3px;
+      border-radius: 2px;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 195px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Feature Sidebar */
+    .features-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .feat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .feat-card.left-card { border-top: 3px solid var(--blue); }
+    .feat-card.right-card { border-top: 3px solid var(--red); }
+    .feat-card.bi-card { border-top: 3px solid var(--green); }
+
+    .feat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .feat-header h2 {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .metric-box {
+      background: var(--panel-2);
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .metric-box.wide { grid-column: span 2; }
+
+    .metric-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    .metric-val {
+      font-size: 19px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+
+    .metric-unit {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-left: 3px;
+    }
+
+    .metric-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Footer */
+    .footer {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .hidden { display: none !important; }
+
+    /* Modal nhập thông tin ghi mẫu */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+
+    .modal-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      width: 100%;
+      max-width: 460px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .modal-box h3 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .modal-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .form-group.full { grid-column: span 2; }
+    .form-group label strong { color: var(--danger); }
+    .form-group input {
+      width: 100%;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 13px;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <!-- TOP CONTROL BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div id="statusDot" class="brand-dot"></div>
+      <div>
+        <h1>Giám Sát Tín Hiệu PPG Song Phương (2 × ESP32-S3)</h1>
+        <div class="sub">Đồng bộ thời gian 100 Hz • Lọc Butterworth Zero-Phase • Trích xuất đặc trưng cơ bản</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="field">
+        <span>Cổng A:</span>
+        <input id="portA" class="port-input" list="comPortsList" placeholder="COM10" />
+      </div>
+      <div class="field">
+        <span>Cổng B:</span>
+        <input id="portB" class="port-input" list="comPortsList" placeholder="COM11" />
+      </div>
+      <datalist id="comPortsList"></datalist>
+
+      <button id="btnRefresh" title="Quét lại cổng COM">Quét COM</button>
+
+      <label class="chk" title="Hướng dẫn đặt Tay Trái rồi Tay Phải để máy tự nhận diện cổng">
+        <input id="chkAutoId" type="checkbox" checked />
+        Tự nhận diện tay
+      </label>
+
+      <label class="chk" title="Chỉ bật nếu ESP32 vẫn đang chạy firmware cũ (đã đảo 262143 - raw)">
+        <input id="chkInverted" type="checkbox" />
+        FW cũ (đã đảo)
+      </label>
+
+      <button id="btnConnect" class="primary">Kết nối</button>
+      <button id="btnDisconnect" class="danger" disabled>Ngắt</button>
+      <button id="btnRecalib" disabled>Nhận diện lại</button>
+      <button id="btnSwap" disabled>Đảo Trái ↔ Phải</button>
+
+      <button id="btnRecord" disabled>Ghi mẫu CSV</button>
+
+      <div class="field">
+        <select id="playbackSelect" class="playback-select"></select>
+        <button id="btnPlayback">Chạy CSV mẫu</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- GUIDED HAND IDENTIFICATION WIZARD / STATUS BAR -->
+  <section id="wizardBanner" class="wizard-banner">
+    <div class="wizard-top">
+      <div>
+        <div id="wizardMsg" class="wizard-msg">Chọn 2 cổng COM rồi nhấn Kết nối (hoặc bấm "Chạy CSV mẫu" để kiểm thử giao diện).</div>
+        <div id="wizardWarn" class="wizard-warn hidden"></div>
+      </div>
+      <div class="wizard-steps">
+        <span id="step0" class="step-pill">0. Kiểm tra nền</span>
+        <span id="step1" class="step-pill">1. Tay Trái</span>
+        <span id="step2" class="step-pill">2. Tay Phải</span>
+        <span id="step3" class="step-pill">3. Theo dõi</span>
+        <button id="btnSkipCalib" class="hidden">Bỏ qua nhận diện</button>
+      </div>
+    </div>
+
+    <div id="wizardProgressWrap" class="progress-track hidden">
+      <div id="wizardProgressFill" class="progress-fill"></div>
+    </div>
+
+    <div id="sensorHealthRow" class="sensor-health-row hidden">
+      <div id="chipA" class="sensor-chip">
+        <div>
+          <strong id="chipAPort">Cảm biến A</strong>
+          <div id="chipADetail" class="sub">Chưa có dữ liệu</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span id="chipAAssign" class="badge hidden"></span>
+          <span id="chipAState" class="badge">Chờ</span>
+        </div>
+      </div>
+      <div id="chipB" class="sensor-chip">
+        <div>
+          <strong id="chipBPort">Cảm biến B</strong>
+          <div id="chipBDetail" class="sub">Chưa có dữ liệu</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span id="chipBAssign" class="badge hidden"></span>
+          <span id="chipBState" class="badge">Chờ</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN WORKSPACE: 2 SEPARATE CANVASES (IR & RED) + FEATURE CARDS -->
+  <main class="main-grid">
+    <section class="charts-col">
+      <!-- CHART 1: IR CHANNEL -->
+      <div class="chart-card">
+        <div class="chart-header">
+          <div class="chart-title">Khung 1: Tín hiệu PPG Kênh Hồng Ngoại (IR) — Đã lọc 0.5–8 Hz &amp; đảo chiều hiển thị</div>
+          <div class="legend">
+            <span class="legend-item">
+              <span class="swatch" style="background: var(--blue);"></span>
+              <span id="legendIrLeft">Tay Trái</span>
+            </span>
+            <span class="legend-item">
+              <span class="swatch" style="background: var(--red);"></span>
+              <span id="legendIrRight">Tay Phải</span>
+            </span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="canvasIR"></canvas>
+        </div>
+      </div>
+
+      <!-- CHART 2: RED CHANNEL -->
+      <div class="chart-card">
+        <div class="chart-header">
+          <div class="chart-title">Khung 2: Tín hiệu PPG Kênh Ánh Sáng Đỏ (Red) — Đã lọc 0.5–8 Hz &amp; đảo chiều hiển thị</div>
+          <div class="legend">
+            <span class="legend-item">
+              <span class="swatch" style="background: #2563eb;"></span>
+              <span id="legendRedLeft">Tay Trái</span>
+            </span>
+            <span class="legend-item">
+              <span class="swatch" style="background: var(--orange);"></span>
+              <span id="legendRedRight">Tay Phải</span>
+            </span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="canvasRed"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <aside class="features-col">
+      <!-- LEFT HAND FEATURES -->
+      <div class="feat-card left-card">
+        <div class="feat-header">
+          <h2>Đặc Trưng Tay Trái <span id="leftPortTag" style="color:var(--blue); font-weight:500;"></span></h2>
+          <span id="leftSqiBadge" class="badge">Chờ tín hiệu</span>
+        </div>
+        <div class="metric-grid">
+          <div class="metric-box">
+            <div class="metric-label">Nhịp tim (HR)</div>
+            <div class="metric-val"><span id="l_hr">--</span><span class="metric-unit">BPM</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Ước lượng SpO₂ (Maxim)</div>
+            <div class="metric-val"><span id="l_spo2">--</span><span class="metric-unit">%</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">HRV ngắn hạn (RMSSD)</div>
+            <div class="metric-val"><span id="l_rmssd">--</span><span class="metric-unit">ms</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Chất lượng sóng (SQI)</div>
+            <div class="metric-val"><span id="l_sqi">--</span><span class="metric-unit">%</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Rise Time (RT)</div>
+            <div class="metric-val"><span id="l_rt">--</span><span class="metric-unit">ms</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Độ rộng 50% (HPW)</div>
+            <div class="metric-val"><span id="l_hpw">--</span><span class="metric-unit">ms</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT HAND FEATURES -->
+      <div class="feat-card right-card">
+        <div class="feat-header">
+          <h2>Đặc Trưng Tay Phải <span id="rightPortTag" style="color:var(--red); font-weight:500;"></span></h2>
+          <span id="rightSqiBadge" class="badge">Chờ tín hiệu</span>
+        </div>
+        <div class="metric-grid">
+          <div class="metric-box">
+            <div class="metric-label">Nhịp tim (HR)</div>
+            <div class="metric-val"><span id="r_hr">--</span><span class="metric-unit">BPM</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Ước lượng SpO₂ (Maxim)</div>
+            <div class="metric-val"><span id="r_spo2">--</span><span class="metric-unit">%</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">HRV ngắn hạn (RMSSD)</div>
+            <div class="metric-val"><span id="r_rmssd">--</span><span class="metric-unit">ms</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Chất lượng sóng (SQI)</div>
+            <div class="metric-val"><span id="r_sqi">--</span><span class="metric-unit">%</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Rise Time (RT)</div>
+            <div class="metric-val"><span id="r_rt">--</span><span class="metric-unit">ms</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Độ rộng 50% (HPW)</div>
+            <div class="metric-val"><span id="r_hpw">--</span><span class="metric-unit">ms</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BILATERAL FEATURES -->
+      <div class="feat-card bi-card">
+        <div class="feat-header">
+          <h2>Đặc Trưng Hai Tay (Bilateral)</h2>
+          <span id="biBeatsBadge" class="badge">0 nhịp khớp</span>
+        </div>
+        <div class="metric-grid">
+          <div class="metric-box wide">
+            <div class="metric-label">Độ lệch đỉnh hai tay — Bilateral Peak Latency (ΔT = t<sub>Phải</sub> − t<sub>Trái</sub>)</div>
+            <div class="metric-val"><span id="bi_lat">--</span><span class="metric-unit">ms</span></div>
+            <div id="bi_lead" class="metric-sub">Chưa đủ dữ liệu</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Tương quan chéo (Zero-lag r)</div>
+            <div class="metric-val"><span id="bi_corr">--</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Tỷ số biên độ (PPGA L/R)</div>
+            <div class="metric-val"><span id="bi_ppga">--</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Chênh lệch HR (|ΔHR|)</div>
+            <div class="metric-val"><span id="bi_dhr">--</span><span class="metric-unit">BPM</span></div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Chênh lệch RT (|ΔRT|)</div>
+            <div class="metric-val"><span id="bi_drt">--</span><span class="metric-unit">ms</span></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- FOOTER STATUS -->
+  <footer class="footer">
+    <div id="footerSync">Trạng thái đồng bộ: Chưa kết nối</div>
+    <div id="footerRecord">Lưu CSV thô đồng bộ: recordings/ (chưa ghi)</div>
+  </footer>
+
+  <!-- MODAL NHẬP THÔNG TIN GHI MẪU -->
+  <div id="recordModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3>Thông Tin Ghi Mẫu PPG Thô Đồng Bộ (100 Hz)</h3>
+      <div style="font-size:12px; color:var(--muted);">
+        Bắt buộc nhập <b>Thời gian đo</b> (hệ thống tự dừng khi đủ thời gian). Các mục khác để trống sẽ tự lưu là <code>0</code>.
+      </div>
+      <div class="modal-grid">
+        <div class="form-group">
+          <label for="recDuration">Thời gian đo (giây) <strong>*</strong></label>
+          <input id="recDuration" type="number" min="1" step="1" value="30" placeholder="VD: 20 hoặc 30" required />
+        </div>
+        <div class="form-group">
+          <label for="recDelay">Delay chuẩn bị (giây)</label>
+          <input id="recDelay" type="number" min="0" step="1" value="5" placeholder="0" />
+        </div>
+        <div class="form-group">
+          <label for="recMaSo">Mã số</label>
+          <input id="recMaSo" type="text" placeholder="0" />
+        </div>
+        <div class="form-group">
+          <label for="recDonVi">Đơn vị</label>
+          <input id="recDonVi" type="text" placeholder="0" />
+        </div>
+        <div class="form-group">
+          <label for="recTuoi">Tuổi</label>
+          <input id="recTuoi" type="number" min="0" placeholder="0" />
+        </div>
+        <div class="form-group">
+          <label for="recChieuCao">Chiều cao (cm)</label>
+          <input id="recChieuCao" type="number" min="0" step="0.1" placeholder="0" />
+        </div>
+        <div class="form-group">
+          <label for="recCanNang">Cân nặng (kg)</label>
+          <input id="recCanNang" type="number" min="0" step="0.1" placeholder="0" />
+        </div>
+        <div class="form-group">
+          <label for="recTinhTrang">Tình trạng sức khỏe</label>
+          <input id="recTinhTrang" type="text" placeholder="0 (VD: BinhThuong)" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelRecord">Hủy</button>
+        <button id="btnConfirmRecord" class="primary">Bắt đầu ghi</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+
+    let playbackFiles = [];
+    let isRecording = false;
+    let lastNotifiedFile = null;
+    let currentState = "DISCONNECTED";
+    let ws = null;
+
+    async function apiJson(url, method = "GET", body = null) {
+      const opts = { method, headers: {} };
+      if (body !== null) {
+        opts.headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(body);
+      }
+      const resp = await fetch(url, opts);
+      const data = await resp.json();
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      return data;
+    }
+
+    async function refreshPorts() {
+      try {
+        const data = await apiJson("/api/ports");
+        const list = el("comPortsList");
+        list.innerHTML = "";
+        const usbPorts = [];
+        for (const p of data.ports) {
+          const opt = document.createElement("option");
+          opt.value = p.device;
+          opt.label = `${p.device} — ${p.description}${p.is_bluetooth ? " [BT]" : ""}`;
+          list.appendChild(opt);
+          if (!p.is_bluetooth) usbPorts.push(p.device);
+        }
+        if (!el("portA").value && usbPorts.length >= 1) el("portA").value = usbPorts[0];
+        if (!el("portB").value && usbPorts.length >= 2) el("portB").value = usbPorts[1];
+
+        playbackFiles = data.playback_files || [];
+        const sel = el("playbackSelect");
+        sel.innerHTML = "";
+        if (playbackFiles.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "(Không có file CSV mẫu)";
+          sel.appendChild(opt);
+        } else {
+          playbackFiles.forEach((f, idx) => {
+            const opt = document.createElement("option");
+            opt.value = String(idx);
+            opt.textContent = f.name;
+            sel.appendChild(opt);
+          });
+        }
+      } catch (err) {
+        alert("Lỗi quét cổng COM: " + err.message);
+      }
+    }
+
+    el("btnRefresh").addEventListener("click", refreshPorts);
+
+    el("btnConnect").addEventListener("click", async () => {
+      try {
+        await apiJson("/api/connect", "POST", {
+          port_a: el("portA").value.trim(),
+          port_b: el("portB").value.trim(),
+          auto_identify: el("chkAutoId").checked,
+          input_is_inverted: el("chkInverted").checked,
+        });
+      } catch (err) {
+        alert("Không thể kết nối: " + err.message);
+      }
+    });
+
+    el("btnDisconnect").addEventListener("click", async () => {
+      try {
+        await apiJson("/api/disconnect", "POST");
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    el("btnRecalib").addEventListener("click", async () => {
+      try {
+        await apiJson("/api/calib/restart", "POST");
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    el("btnSkipCalib").addEventListener("click", async () => {
+      try {
+        await apiJson("/api/calib/skip", "POST");
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    el("btnSwap").addEventListener("click", async () => {
+      try {
+        await apiJson("/api/swap", "POST");
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+
+    el("btnRecord").addEventListener("click", async () => {
+      if (!isRecording) {
+        el("recordModal").classList.remove("hidden");
+        el("recDuration").focus();
+      } else {
+        try {
+          const res = await apiJson("/api/record/stop", "POST");
+          if (res.saved) {
+            lastNotifiedFile = res.file;
+            await refreshPorts();
+            el("footerRecord").textContent = `Đã lưu thủ công: recordings/${res.file} (${res.samples} mẫu • ${res.duration_s}s)`;
+          }
+        } catch (err) {
+          alert(err.message);
+        }
+      }
+    });
+
+    el("btnCancelRecord").addEventListener("click", () => {
+      el("recordModal").classList.add("hidden");
+    });
+
+    el("btnConfirmRecord").addEventListener("click", async () => {
+      const durVal = Number(el("recDuration").value);
+      const delayVal = Number(el("recDelay").value || 0);
+      if (!durVal || durVal <= 0) {
+        alert("Bắt buộc phải nhập Thời gian đo > 0 (giây).");
+        el("recDuration").focus();
+        return;
+      }
+      if (isNaN(delayVal) || delayVal < 0) {
+        alert("Thời gian Delay chuẩn bị phải >= 0 (giây).");
+        el("recDelay").focus();
+        return;
+      }
+      try {
+        await apiJson("/api/record/start", "POST", {
+          duration_s: durVal,
+          delay_s: delayVal,
+          ma_so: el("recMaSo").value.trim() || "0",
+          don_vi: el("recDonVi").value.trim() || "0",
+          tuoi: el("recTuoi").value.trim() || "0",
+          chieu_cao: el("recChieuCao").value.trim() || "0",
+          can_nang: el("recCanNang").value.trim() || "0",
+          tinh_trang: el("recTinhTrang").value.trim() || "0",
+        });
+        el("recordModal").classList.add("hidden");
+      } catch (err) {
+        alert("Không thể bắt đầu ghi: " + err.message);
+      }
+    });
+
+    el("btnPlayback").addEventListener("click", async () => {
+      const idx = Number(el("playbackSelect").value);
+      const item = playbackFiles[idx];
+      if (!item) {
+        alert("Chưa có file CSV mẫu để phát lại.");
+        return;
+      }
+      try {
+        await apiJson("/api/playback", "POST", {
+          path: item.path,
+          input_is_inverted: item.input_is_inverted,
+        });
+      } catch (err) {
+        alert("Lỗi phát lại CSV: " + err.message);
+      }
+    });
+
+    // =========================================================================
+    // CANVAS HIGH-DPI RENDERING (60 FPS MEDICAL MONITOR STYLE)
+    // =========================================================================
+    function drawDualWaveform(canvasId, tArr, yLeft, yRight, pksLeft, pksRight, colorLeft, colorRight, windowSec) {
+      const canvas = el(canvasId);
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(100, Math.floor(rect.width));
+      const h = Math.max(100, Math.floor(rect.height));
+
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Background (Light clinical theme)
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+
+      const padL = 38, padR = 14, padT = 12, padB = 24;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+      const yMin = -1.5, yMax = 1.5;
+
+      const xMap = (tVal) => padL + (tVal / windowSec) * plotW;
+      const yMap = (yVal) => padT + ((yMax - yVal) / (yMax - yMin)) * plotH;
+
+      // Grid lines
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let sec = 0; sec <= windowSec; sec += 0.5) {
+        const x = xMap(sec);
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + plotH);
+      }
+      for (let yv = -1.0; yv <= 1.01; yv += 0.5) {
+        const y = yMap(yv);
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+      }
+      ctx.stroke();
+
+      // Zero baseline
+      ctx.strokeStyle = "#94a3b8";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      const y0 = yMap(0);
+      ctx.moveTo(padL, y0);
+      ctx.lineTo(padL + plotW, y0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Axis labels
+      ctx.fillStyle = "#475569";
+      ctx.font = "11px Segoe UI, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      [-1.0, 0.0, 1.0].forEach((yv) => {
+        ctx.fillText(yv.toFixed(1), padL - 6, yMap(yv));
+      });
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (let sec = 0; sec <= windowSec; sec += 1) {
+        ctx.fillText(`${sec}s`, xMap(sec), padT + plotH + 6);
+      }
+
+      if (!tArr || tArr.length < 2) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "13px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("Đang chờ tín hiệu PPG...", padL + plotW / 2, padT + plotH / 2);
+        return;
+      }
+
+      const drawTrace = (yArr, pks, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        for (let i = 0; i < tArr.length; i++) {
+          const x = xMap(tArr[i]);
+          const y = yMap(yArr[i]);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Systolic peak markers
+        if (pks && pks.length > 0) {
+          ctx.fillStyle = color;
+          for (const idx of pks) {
+            if (idx >= 0 && idx < tArr.length) {
+              ctx.beginPath();
+              ctx.arc(xMap(tArr[idx]), yMap(yArr[idx]), 3.8, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      };
+
+      drawTrace(yLeft, pksLeft, colorLeft);
+      drawTrace(yRight, pksRight, colorRight);
+    }
+
+    function setMetric(id, val, digits = 1) {
+      el(id).textContent = (val === null || val === undefined) ? "--" : Number(val).toFixed(digits);
+    }
+
+    function updateSqiBadge(id, label) {
+      const node = el(id);
+      node.textContent = label || "Chờ tín hiệu";
+      node.className = "badge";
+      if (label === "Tốt") node.classList.add("ok");
+      else if (label === "Trung bình") node.classList.add("warn");
+      else if (label === "Nhiễu" || label === "Chưa đặt tay") node.classList.add("bad");
+    }
+
+    function updateSensorChip(prefix, slotInfo) {
+      if (!slotInfo) return;
+      el(`${prefix}Port`).textContent = slotInfo.port || prefix;
+      if (slotInfo.error) {
+        el(`${prefix}Detail`).textContent = `Lỗi: ${slotInfo.error}`;
+      } else if (!slotInfo.alive) {
+        el(`${prefix}Detail`).textContent = "Đang chờ gói dữ liệu từ ESP32-S3...";
+      } else {
+        el(`${prefix}Detail`).textContent =
+          `Red=${slotInfo.raw_red} | IR=${slotInfo.raw_ir} | ${slotInfo.has_hw_ts ? "FIFO+TS" : "FW cũ"} | Rớt: ${slotInfo.dropped}`;
+      }
+
+      const chip = el(prefix);
+      chip.classList.toggle("contact", Boolean(slotInfo.finger_on));
+
+      const st = el(`${prefix}State`);
+      st.className = "badge";
+      if (slotInfo.error) {
+        st.textContent = "Lỗi cổng";
+        st.classList.add("bad");
+      } else if (!slotInfo.alive) {
+        st.textContent = "Chờ gói";
+        st.classList.add("warn");
+      } else if (slotInfo.finger_on) {
+        st.textContent = "Đã chạm tay";
+        st.classList.add("ok");
+      } else {
+        st.textContent = "Trống";
+      }
+
+      const assign = el(`${prefix}Assign`);
+      assign.className = "badge";
+      if (slotInfo.assigned === "LEFT") {
+        assign.textContent = "TAY TRÁI";
+        assign.classList.add("left");
+      } else if (slotInfo.assigned === "RIGHT") {
+        assign.textContent = "TAY PHẢI";
+        assign.classList.add("right");
+      } else {
+        assign.classList.add("hidden");
+      }
+    }
+
+    function updateWizardUI(msg) {
+      const st = msg.state;
+      currentState = st;
+      const isCalib = st === "CALIB_WAIT_CLEAR" || st === "CALIB_WAIT_LEFT" || st === "CALIB_WAIT_RIGHT";
+      const isLiveOrPlay = st !== "DISCONNECTED";
+
+      el("statusDot").className = "brand-dot" + (st === "MONITORING" ? " live" : (isCalib ? " calib" : ""));
+      el("btnDisconnect").disabled = !isLiveOrPlay;
+      el("btnRecalib").disabled = msg.mode !== "LIVE";
+      el("btnSwap").disabled = !isLiveOrPlay;
+      el("btnRecord").disabled = st !== "MONITORING";
+
+      const banner = el("wizardBanner");
+      banner.classList.toggle("monitoring", st === "MONITORING" || st === "DISCONNECTED");
+      el("wizardMsg").textContent = msg.state_message || "";
+
+      const warnEl = el("wizardWarn");
+      if (msg.state_warning) {
+        warnEl.textContent = msg.state_warning;
+        warnEl.classList.remove("hidden");
+      } else {
+        warnEl.classList.add("hidden");
+      }
+
+      el("btnSkipCalib").classList.toggle("hidden", !isCalib);
+      el("wizardProgressWrap").classList.toggle("hidden", !isCalib);
+      el("wizardProgressFill").style.width = `${Math.round((msg.calib_progress || 0) * 100)}%`;
+      el("sensorHealthRow").classList.toggle("hidden", !msg.ports_status);
+
+      // Step pills
+      const order = {
+        DISCONNECTED: -1,
+        CALIB_WAIT_CLEAR: 0,
+        CALIB_WAIT_LEFT: 1,
+        CALIB_WAIT_RIGHT: 2,
+        MONITORING: 3,
+      };
+      const curIdx = order[st] ?? -1;
+      [0, 1, 2, 3].forEach((i) => {
+        const pill = el(`step${i}`);
+        pill.className = "step-pill";
+        if (curIdx > i) pill.classList.add("done");
+        else if (curIdx === i && curIdx >= 0) pill.classList.add(i === 3 ? "done" : "active");
+      });
+
+      if (msg.ports_status) {
+        updateSensorChip("chipA", msg.ports_status.slot_a);
+        updateSensorChip("chipB", msg.ports_status.slot_b);
+
+        const lTag = msg.ports_status.left_port ? `(${msg.ports_status.left_port})` : "";
+        const rTag = msg.ports_status.right_port ? `(${msg.ports_status.right_port})` : "";
+        el("leftPortTag").textContent = lTag;
+        el("rightPortTag").textContent = rTag;
+        el("legendIrLeft").textContent = `Tay Trái ${lTag}`;
+        el("legendIrRight").textContent = `Tay Phải ${rTag}`;
+        el("legendRedLeft").textContent = `Tay Trái ${lTag}`;
+        el("legendRedRight").textContent = `Tay Phải ${rTag}`;
+      }
+
+      // Recording state (đếm ngược Delay -> Ghi mẫu -> Tự ngắt khi đủ thời gian)
+      const rec = msg.recording || { active: false };
+      isRecording = Boolean(rec.active);
+      const btnRec = el("btnRecord");
+      const isDelayPhase = isRecording && rec.phase === "DELAY";
+      if (isDelayPhase) {
+        const rem = rec.delay_remaining_s ?? 0;
+        btnRec.textContent = `Hủy chờ (${rem}s)`;
+        el("footerRecord").textContent = `Chuẩn bị ghi mẫu: còn ${rem}s — giữ yên 2 tay trên cảm biến...`;
+      } else if (isRecording) {
+        const tgt = rec.target_duration_s ? `/${rec.target_duration_s}s` : "s";
+        btnRec.textContent = `Dừng ghi (${rec.duration_s || 0}${tgt})`;
+        el("footerRecord").textContent =
+          `Đang ghi: recordings/${rec.file} (${rec.samples} mẫu • ${rec.duration_s || 0}${tgt})`;
+      } else {
+        btnRec.textContent = "Ghi mẫu CSV";
+        if (rec.last_saved && rec.last_saved.file && rec.last_saved.file !== lastNotifiedFile) {
+          lastNotifiedFile = rec.last_saved.file;
+          const tag = rec.last_saved.auto_stopped ? "Đã đủ thời gian — tự động lưu" : "Đã lưu";
+          el("footerRecord").textContent =
+            `${tag}: recordings/${rec.last_saved.file} (${rec.last_saved.samples} mẫu • ${rec.last_saved.duration_s}s)`;
+          refreshPorts();
+        }
+      }
+      btnRec.classList.toggle("rec-delay", isDelayPhase);
+      btnRec.classList.toggle("rec-active", isRecording && !isDelayPhase);
+    }
+
+    function renderFrame(msg) {
+      updateWizardUI(msg);
+
+      const wf = msg.waveforms;
+      const winSec = (msg.sync_info && msg.sync_info.window_sec) || 5.0;
+      if (wf) {
+        drawDualWaveform("canvasIR", wf.t, wf.ir_l, wf.ir_r, wf.peaks_ir_l, wf.peaks_ir_r, "#0284c7", "#e11d48", winSec);
+        drawDualWaveform("canvasRed", wf.t, wf.red_l, wf.red_r, wf.peaks_red_l, wf.peaks_red_r, "#2563eb", "#ea580c", winSec);
+      } else {
+        drawDualWaveform("canvasIR", [], [], [], [], [], "#0284c7", "#e11d48", winSec);
+        drawDualWaveform("canvasRed", [], [], [], [], [], "#2563eb", "#ea580c", winSec);
+      }
+
+      const f = msg.features;
+      if (f) {
+        const L = f.left || {};
+        const R = f.right || {};
+        const B = f.bilateral || {};
+
+        setMetric("l_hr", L.hr_bpm, 1);
+        setMetric("l_spo2", L.spo2_pct, 1);
+        setMetric("l_rmssd", L.rmssd_ms, 1);
+        setMetric("l_sqi", L.sqi_psd_pct, 1);
+        setMetric("l_rt", L.rise_time_ms, 1);
+        setMetric("l_hpw", L.hpw_ms, 1);
+        updateSqiBadge("leftSqiBadge", L.sqi_label);
+
+        setMetric("r_hr", R.hr_bpm, 1);
+        setMetric("r_spo2", R.spo2_pct, 1);
+        setMetric("r_rmssd", R.rmssd_ms, 1);
+        setMetric("r_sqi", R.sqi_psd_pct, 1);
+        setMetric("r_rt", R.rise_time_ms, 1);
+        setMetric("r_hpw", R.hpw_ms, 1);
+        updateSqiBadge("rightSqiBadge", R.sqi_label);
+
+        setMetric("bi_lat", B.peak_latency_ms, 1);
+        el("bi_lead").textContent = B.lead_text || "Chưa đủ dữ liệu";
+        el("biBeatsBadge").textContent = `${B.matched_beats || 0} nhịp khớp`;
+        setMetric("bi_corr", B.xcorr_r, 3);
+        setMetric("bi_ppga", B.ppga_ratio_lr, 3);
+        setMetric("bi_dhr", B.delta_hr_bpm, 1);
+        setMetric("bi_drt", B.delta_rt_ms, 1);
+      }
+
+      if (msg.sync_info) {
+        const si = msg.sync_info;
+        el("footerSync").textContent =
+          `Đồng bộ: ${si.sync_mode} (${si.target_fs_hz} Hz) | Bộ đệm: ${si.buffer_sec || 40}s | Fs L/R: ${si.fs_left_hz}/${si.fs_right_hz} Hz | Đặc trưng: ${si.feature_window_sec}/${si.feature_window_target_sec || 20}s (trượt ${si.feature_step_sec || 4}s)`;
+      } else if (msg.state === "DISCONNECTED") {
+        el("footerSync").textContent = "Trạng thái đồng bộ: Chưa kết nối";
+      }
+    }
+
+    function connectWebSocket() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws.onmessage = (evt) => {
+        try {
+          renderFrame(JSON.parse(evt.data));
+        } catch (_) {}
+      };
+      ws.onclose = () => {
+        setTimeout(connectWebSocket, 1000);
+      };
+    }
+
+    refreshPorts();
+    drawDualWaveform("canvasIR", [], [], [], [], [], "#0284c7", "#e11d48", 5.0);
+    drawDualWaveform("canvasRed", [], [], [], [], [], "#2563eb", "#ea580c", 5.0);
+    connectWebSocket();
+  </script>
+</body>
+</html>

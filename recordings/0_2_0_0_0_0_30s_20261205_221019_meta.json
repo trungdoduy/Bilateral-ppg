@@ -1,0 +1,25 @@
+{
+  "csv_file": "0_2_0_0_0_0_30s_20261205_221019.csv",
+  "started_at": "2026-12-05T22:10:19",
+  "stopped_at": "2026-12-05T22:10:49",
+  "auto_stopped": true,
+  "mode": "LIVE",
+  "target_fs_hz": 100.0,
+  "target_duration_s": 30.0,
+  "samples": 3000,
+  "duration_s": 30.0,
+  "left_port": "COM10",
+  "right_port": "COM11",
+  "polarity": "raw_uninverted",
+  "data_type": "raw_adc_18bit_synchronized",
+  "subject_info": {
+    "thoi_gian_do_s": 30.0,
+    "ma_so": "2",
+    "don_vi": "0",
+    "tuoi": "0",
+    "chieu_cao_cm": "0",
+    "can_nang_kg": "0",
+    "bmi": 0,
+    "tinh_trang_suc_khoe": "0"
+  }
+}

@@ -1,0 +1,26 @@
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Environment & credentials
+.env
+.env.*
+*.key
+*.pem
+
+# Generated local outputs & runtime benchmark logs
+offline_outputs/
+scripts/offline_outputs/
+benchmark_logs/
+recordings/*_plot.png
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml
