@@ -1,7 +1,7 @@
 """
-Lõi thu thập, đồng bộ thời gian thực cho 2 ESP32-S3 độc lập, nhận diện tự động
-Tay Trái / Tay Phải, lọc zero-phase (đảo chiều hiển thị), trích xuất đặc trưng
-nền tảng dùng chung và lưu CSV kiểm thử.
+Real-time acquisition and synchronization core for two independent ESP32-S3 nodes,
+automated Left/Right hand identification, zero-phase bandpass filtering (with display
+polarity inversion), shared core feature extraction, and timed CSV recording.
 """
 
 from __future__ import annotations
@@ -27,32 +27,32 @@ from serial.tools import list_ports
 # ==============================================================================
 # HẰNG SỐ CẤU HÌNH HỆ THỐNG
 # ==============================================================================
-TARGET_FS = 100.0                # Lưới thời gian đồng bộ chung (100 Hz -> 10 ms/mẫu)
+TARGET_FS = 100.0                # Common synchronized time grid (100 Hz -> 10 ms/sample)
 BAUD_RATE_DEFAULT = 115200
 ADC_MAX_18BIT = 262143.0
-FINGER_THRESHOLD = 50000.0       # Ngưỡng phát hiện tiếp xúc ngón tay (18-bit ADC)
+FINGER_THRESHOLD = 50000.0       # Finger contact detection threshold (18-bit ADC)
 
-DISPLAY_WINDOW_SEC = 5.0         # Cửa sổ vẽ sóng liên tục 20 FPS (giây)
-FEATURE_WINDOW_SEC = 20.0        # Cửa sổ tính đặc trưng ổn định (giây)
-FEATURE_STEP_SEC = 4.0           # Bước trượt cập nhật đặc trưng khi đủ 20s (overlap 80%)
-FEATURE_WARMUP_STEP_SEC = 1.0    # Bước cập nhật nhanh trong giai đoạn tích lũy đầu (3s -> 20s)
-FILTER_PAD_SEC = 4.0             # Vùng đệm quá khứ triệt tiêu hiệu ứng biên IIR
-CHANNEL_BUFFER_MAXLEN = 4000     # 40 giây bộ nhớ tạm mỗi cổng COM ở 100 Hz
-SYNC_FIT_MAX_SAMPLES = 2000      # Dùng 20 giây gần nhất để hồi quy bám thạch anh ESP32
+DISPLAY_WINDOW_SEC = 5.0         # Trailing live waveform display window (seconds)
+FEATURE_WINDOW_SEC = 20.0        # Stable sliding feature window (seconds)
+FEATURE_STEP_SEC = 4.0           # Feature update step once 20 s buffer is full (80% overlap)
+FEATURE_WARMUP_STEP_SEC = 1.0    # Fast warm-up feature update step (3 s -> 20 s)
+FILTER_PAD_SEC = 4.0             # Historical filter padding to suppress IIR boundary transients
+CHANNEL_BUFFER_MAXLEN = 4000     # 40 s circular ring buffer per COM port at 100 Hz
+SYNC_FIT_MAX_SAMPLES = 2000      # Trailing 20 s window for two-step linear clock-drift regression
 
 BANDPASS_LOW_HZ = 0.5
 BANDPASS_HIGH_HZ = 8.0
 BANDPASS_ORDER = 4
 
-CALIB_CLEAR_HOLD_SEC = 0.4       # Thời gian 2 cảm biến trống để vào Bước 1
-CALIB_FINGER_HOLD_SEC = 0.8      # Thời gian giữ ngón tay để khóa Trái / Phải
+CALIB_CLEAR_HOLD_SEC = 0.4       # Hold time with both sensors empty before entering Step 1
+CALIB_FINGER_HOLD_SEC = 0.8      # Hold time required to lock Left / Right hand assignment
 
 
 # ==============================================================================
-# TIỆN ÍCH XỬ LÝ TÍN HIỆU & ĐẶC TRƯNG SINH HỌC
+# SIGNAL PROCESSING & PHYSIOLOGICAL FEATURE UTILITIES
 # ==============================================================================
 def list_available_com_ports() -> list[dict[str, str]]:
-    """Quét danh sách cổng COM hiện có trên máy."""
+    """Scan available serial COM ports on the host computer."""
     ports = []
     for p in list_ports.comports():
         ports.append({
@@ -62,7 +62,7 @@ def list_available_com_ports() -> list[dict[str, str]]:
             "is_bluetooth": "BTHENUM" in (p.hwid or "").upper()
                             or "BLUETOOTH" in (p.description or "").upper(),
         })
-    # Ưu tiên cổng USB-Serial lên trên cổng Bluetooth
+    # Prioritize USB-Serial ports over Bluetooth COM ports
     ports.sort(key=lambda item: (item["is_bluetooth"], item["device"]))
     return ports
 
@@ -74,7 +74,7 @@ def butter_bandpass_zero_phase(
     fs: float = TARGET_FS,
     order: int = BANDPASS_ORDER,
 ) -> np.ndarray:
-    """Bộ lọc thông dải Butterworth hai chiều không lệch pha (zero-phase)."""
+    """Zero-phase forward-backward Butterworth bandpass filter."""
     n = len(data)
     if n < 30 or fs <= 2.0 * lowcut + 1.0:
         return np.zeros_like(data, dtype=float)
@@ -93,11 +93,11 @@ def smooth_normalize(
     current_scale: float,
     alpha: float = 0.08,
 ) -> tuple[np.ndarray, float]:
-    """Chuẩn hóa mượt quanh 0 trong dải [-1.0, 1.0] tránh giật trục biên độ."""
+    """Smooth zero-centered normalization within [-1.0, 1.0] without abrupt jumps."""
     if len(data) == 0:
         return data, current_scale
     centered = data - np.mean(data)
-    # Dùng khoảng phân vị 2%..98% để một gai nhiễu không làm co đột ngột cả đồ thị
+    # Use 2nd-98th percentile range so single noise spikes do not compress the plot
     p_low, p_high = np.percentile(centered, [2.0, 98.0])
     robust_ptp = float(p_high - p_low)
     if robust_ptp < 1e-4:
@@ -121,11 +121,11 @@ def estimate_spo2_maxim(
     input_is_inverted: bool = False,
 ) -> float | None:
     """
-    Ước lượng SpO2 bằng công thức đa thức tham chiếu Maxim Integrated cho MAX30102:
+    Estimate an uncalibrated SpO2 index via the Maxim Integrated MAXREFDES117# polynomial:
         R = (AC_red / DC_red) / (AC_ir / DC_ir)
         SpO2 = -45.060 * R^2 + 30.354 * R + 94.845
-    Dùng AC = RMS (std) và DC quang học THẬT (chưa đảo).
-    Trả về None nếu DC không hợp lệ (ví dụ dữ liệu đã lọc/chuẩn hóa mất DC).
+    Uses AC_rms (standard deviation) and uninverted raw optical DC (non-clinical index).
+    Returns None if optical DC is invalid (e.g., pre-filtered or normalized input).
     """
     if len(red_raw) < 20 or len(ir_raw) < 20:
         return None
@@ -140,7 +140,7 @@ def estimate_spo2_maxim(
         dc_red = mean_red
         dc_ir = mean_ir
 
-    # Kiểm tra thành phần DC quang học hợp lệ (tránh dữ liệu đã chuẩn hóa [0,1])
+    # Validate positive optical DC baseline (reject normalized [0, 1] inputs)
     if dc_red < 10000.0 or dc_ir < 10000.0:
         return None
 
@@ -162,14 +162,14 @@ def detect_systolic_peaks_and_cycles(
     fs: float,
 ) -> tuple[np.ndarray, list[dict[str, float]]]:
     """
-    Phát hiện đỉnh tâm thu và trích xuất hình thái cơ bản từng chu kỳ (RT, HPW, PPGA)
-    có bảo vệ chống bắt nhầm đỉnh tâm trương / dicrotic notch.
+    Detect systolic peaks and extract per-cycle morphology (RT, HPW, PPGA)
+    with systolic-window gating to avoid misidentifying diastolic peaks / dicrotic notches.
     """
     n = len(sig_ac)
     if n < int(1.5 * fs):
         return np.array([], dtype=int), []
 
-    # 1. Tìm các chân sóng (onsets / systolic foot) làm ranh giới chu kỳ
+    # 1. Locate systolic feet (onsets) as cardiac cycle boundaries
     sig_std = float(np.std(sig_ac))
     if sig_std < 1e-6:
         return np.array([], dtype=int), []
@@ -189,7 +189,7 @@ def detect_systolic_peaks_and_cycles(
             st, en = int(onsets[i]), int(onsets[i + 1])
             cyc_len = en - st
             cyc_dur = cyc_len / fs
-            # Bỏ qua đoạn quá ngắn (<0.38s ~ >158 BPM) hoặc quá dài (>1.6s ~ <37.5 BPM)
+            # Reject intervals too short (<0.38 s, >158 BPM) or too long (>1.6 s, <37.5 BPM)
             if cyc_dur < 0.38 or cyc_dur > 1.60:
                 continue
 
@@ -200,8 +200,8 @@ def detect_systolic_peaks_and_cycles(
             if ptp < 0.25 * sig_std:
                 continue
 
-            # Chọn đỉnh tâm thu trong pha tâm thu sinh lý (nửa đầu chu kỳ, <= 0.36s)
-            # để tránh bắt nhầm sóng phản xạ / đỉnh tâm trương cao hơn cục bộ.
+            # Restrict systolic peak search to the early systolic phase (<= 0.36 s)
+            # to avoid locking onto a locally taller reflected diastolic peak.
             cand_peaks, _ = signal.find_peaks(cyc, prominence=0.12 * ptp)
             sys_limit = max(2, int(min(0.36, 0.48 * cyc_dur) * fs))
             sys_cands = [
@@ -210,12 +210,12 @@ def detect_systolic_peaks_and_cycles(
             ]
 
             if sys_cands:
-                # Ưu tiên đỉnh cao nhất trong cửa sổ tâm thu hợp lệ
+                # Prefer the highest local peak inside the valid systolic window
                 p_local = max(sys_cands, key=lambda idx: cyc[idx])
             else:
                 p_local = int(np.argmax(cyc))
 
-            # Kiểm tra lại vị trí đỉnh không nằm sát mép cuối chu kỳ
+            # Ensure the peak is not located right at the trailing cycle boundary
             if p_local <= 0 or p_local >= cyc_len - 1:
                 continue
 
@@ -223,7 +223,7 @@ def detect_systolic_peaks_and_cycles(
             amp = y_peak - y_min
             rt_ms = (p_local / fs) * 1000.0
 
-            # Half-Peak Width (bề rộng tại 50% biên độ đỉnh-đáy)
+            # Half-Peak Width (width at 50% peak-to-trough amplitude)
             th50 = y_min + 0.5 * amp
             rise_idx = np.where(cyc[: p_local + 1] >= th50)[0]
             fall_idx = np.where(cyc[p_local:] <= th50)[0]
@@ -245,7 +245,7 @@ def detect_systolic_peaks_and_cycles(
                 "hpw_ms": hpw_ms,
             })
 
-    # Fallback nếu ít onset (đoạn ngắn): tìm đỉnh trực tiếp
+    # Fallback for short segments with few onsets: direct peak detection
     if len(peak_indices) < 2:
         pks, _ = signal.find_peaks(
             sig_ac,
@@ -259,12 +259,12 @@ def detect_systolic_peaks_and_cycles(
 
 def compute_sqi_psd_ratio(sig_ac: np.ndarray, fs: float) -> tuple[float, str]:
     """
-    Tính chỉ số chất lượng tín hiệu SQI bằng tỷ số công suất phổ Welch
-    trong dải tim mạch [0.66, 3.4] Hz so với tổng công suất phổ [0.5, 8.0] Hz.
+    Compute online SQI as the Welch PSD power ratio in the cardiac band
+    [0.66, 3.4] Hz relative to total bandpass power over [0.5, 8.0] Hz.
     """
     n = len(sig_ac)
     if n < int(2.0 * fs) or float(np.std(sig_ac)) < 1e-6:
-        return 0.0, "Thiếu tín hiệu"
+        return 0.0, "Low signal"
 
     nperseg = min(n, int(4.0 * fs))
     freqs, psd = signal.welch(sig_ac, fs=fs, nperseg=nperseg)
@@ -277,11 +277,11 @@ def compute_sqi_psd_ratio(sig_ac: np.ndarray, fs: float) -> tuple[float, str]:
     ratio = float(np.clip(ratio, 0.0, 100.0))
 
     if ratio >= 75.0:
-        label = "Tốt"
+        label = "Good"
     elif ratio >= 50.0:
-        label = "Trung bình"
+        label = "Moderate"
     else:
-        label = "Nhiễu"
+        label = "Noisy"
     return ratio, label
 
 
@@ -293,7 +293,7 @@ def compute_single_hand_features(
     fs: float,
     input_is_inverted: bool = False,
 ) -> dict[str, Any]:
-    """Tính 5 đặc trưng nền tảng cho một tay (dùng kênh IR làm chính, Red+IR cho SpO2)."""
+    """Compute 5 core single-hand features (IR primary channel; Red+IR for SpO2 index)."""
     peaks, cycles = detect_systolic_peaks_and_cycles(ir_ac, fs)
 
     hr_bpm: float | None = None
@@ -303,7 +303,7 @@ def compute_single_hand_features(
         valid_rr = rr_sec[(rr_sec >= 0.35) & (rr_sec <= 1.80)]
         if len(valid_rr) >= 1:
             med_rr = float(np.median(valid_rr))
-            # Lọc nhịp ngoại lệ lệch >25% so với trung vị để HR & RMSSD không nhảy
+            # Filter RR outliers deviating >25% from median to stabilize HR and RMSSD
             clean_rr = valid_rr[np.abs(valid_rr - med_rr) <= 0.25 * med_rr]
             if len(clean_rr) >= 1:
                 hr_bpm = 60.0 / float(np.mean(clean_rr))
@@ -343,15 +343,15 @@ def compute_bilateral_features(
     fs: float,
 ) -> dict[str, Any]:
     """
-    Tính 4 nhóm đặc trưng song phương (2 tay) nền tảng:
+    Compute 4 core bilateral feature groups across Left and Right hands:
       1. Bilateral Peak Latency ΔT = t_Right - t_Left (ms)
-         - ΔT > 0 -> Tay Trái đến sớm hơn (Tay Phải trễ hơn)
-         - ΔT < 0 -> Tay Phải đến sớm hơn (Tay Trái trễ hơn)
-      2. Zero-lag Cross-Correlation (r) giữa 2 kênh IR
-      3. Tỷ số biên độ xung PPGA (L / R) từ các chu kỳ ghép cặp
-      4. Sai biệt |ΔHR| (BPM) và |ΔRT| (ms)
+         - ΔT > 0 -> Left Hand leads (Right Hand arrives later)
+         - ΔT < 0 -> Right Hand leads (Left Hand arrives later)
+      2. Zero-lag Cross-Correlation (r) between Left and Right IR channels
+      3. Pulse amplitude ratio PPGA (L / R) from matched cardiac cycles
+      4. Inter-hand differences |ΔHR| (BPM) and |ΔRT| (ms)
     """
-    # 1 & 3. Ghép cặp đỉnh 1-1 theo cửa sổ sinh lý |t_R - t_L| < 150 ms
+    # 1 & 3. 1-to-1 peak matching within physiological window |t_R - t_L| < 150 ms
     cyc_l: list[dict[str, float]] = feat_l.get("cycles", [])
     cyc_r: list[dict[str, float]] = feat_r.get("cycles", [])
 
@@ -362,7 +362,7 @@ def compute_bilateral_features(
     if cyc_l and cyc_r:
         t_r_arr = np.array([c["peak_t"] for c in cyc_r], dtype=float)
         for cl in cyc_l:
-            diffs = t_r_arr - cl["peak_t"]  # > 0 => R trễ hơn => Trái sớm hơn
+            diffs = t_r_arr - cl["peak_t"]  # > 0 => Right lags => Left leads
             best_j = int(np.argmin(np.abs(diffs)))
             if best_j not in used_r and abs(diffs[best_j]) < 0.15:
                 used_r.add(best_j)
@@ -371,7 +371,7 @@ def compute_bilateral_features(
                 if amp_r > 1e-6:
                     ppga_ratios.append(float(cl["amp"] / amp_r))
     else:
-        # Fallback theo peaks nếu chưa có cycles đầy đủ
+        # Fallback to raw peaks when full cycles are unavailable
         pks_l = feat_l.get("peaks", np.array([], dtype=int))
         pks_r = feat_r.get("peaks", np.array([], dtype=int))
         if len(pks_l) > 0 and len(pks_r) > 0:
@@ -385,15 +385,15 @@ def compute_bilateral_features(
                     latencies_ms.append(float(diffs[best_j] * 1000.0))
 
     peak_latency_ms: float | None = None
-    lead_text = "Chưa đủ dữ liệu"
+    lead_text = "Insufficient data"
     if latencies_ms:
         peak_latency_ms = float(np.median(latencies_ms))
         if peak_latency_ms > 0.5:
-            lead_text = f"Tay Trái sớm hơn {abs(peak_latency_ms):.1f} ms"
+            lead_text = f"Left leads by {abs(peak_latency_ms):.1f} ms"
         elif peak_latency_ms < -0.5:
-            lead_text = f"Tay Phải sớm hơn {abs(peak_latency_ms):.1f} ms"
+            lead_text = f"Right leads by {abs(peak_latency_ms):.1f} ms"
         else:
-            lead_text = "Đồng pha (~0 ms)"
+            lead_text = "In-phase (~0 ms)"
 
     # 2. Zero-lag Cross-Correlation (r)
     xcorr_r: float | None = None
@@ -425,14 +425,14 @@ def compute_bilateral_features(
 
 
 # ==============================================================================
-# BỘ ĐỌC SERIAL ĐỘC LẬP & ĐỒNG BỘ CLOCK-DRIFT CHO TỪNG ESP32-S3
+# INDEPENDENT SERIAL READERS & TWO-STEP CLOCK-DRIFT SYNCHRONIZATION
 # ==============================================================================
 def parse_esp32_line(line: str) -> tuple[bool, int | None, float | None, float, float] | None:
     """
-    Phân tích 1 dòng Serial từ ESP32-S3:
-      - Chuẩn mới (FIFO 100 Hz, raw chưa đảo): `PPG,<seq>,<t_us>,<rawRed>,<rawIR>`
-      - Tương thích ngược (cũ): `<red> <ir>`
-    Trả về (has_hw_ts, seq, t_esp_s, red, ir) hoặc None nếu dòng rác/log khởi động.
+    Parse one ASCII serial line from ESP32-S3:
+      - Current FIFO format (uninverted 18-bit raw): `PPG,<seq>,<t_us>,<rawRed>,<rawIR>`
+      - Legacy fallback format: `<red> <ir>`
+    Returns (has_hw_ts, seq, t_esp_s, red, ir) or None for boot/invalid lines.
     """
     text = line.strip()
     if not text:
@@ -451,7 +451,7 @@ def parse_esp32_line(line: str) -> tuple[bool, int | None, float | None, float, 
         except ValueError:
             return None
 
-    # Hỗ trợ ngược định dạng cũ 2 số cách nhau bởi dấu cách
+    # Backwards-compatible parser for legacy whitespace-separated Red/IR pairs
     parts = text.split()
     if len(parts) == 2:
         try:
@@ -466,9 +466,9 @@ def parse_esp32_line(line: str) -> tuple[bool, int | None, float | None, float, 
 
 def map_hw_to_pc_time(t_pc: np.ndarray, t_esp: np.ndarray) -> tuple[np.ndarray, float]:
     """
-    Khử trôi đồng hồ (clock drift) và nhiễu jitter USB bằng hồi quy tuyến tính bền vững
-    trên tối đa `SYNC_FIT_MAX_SAMPLES` mẫu gần nhất (20s), sau đó áp dụng cho toàn bộ bộ đệm 40s.
-    Trả về (t_sync_pc, estimated_fs_hz).
+    Compensate clock-rate mismatch and USB jitter using two-step linear regression
+    over the trailing `SYNC_FIT_MAX_SAMPLES` (20 s), then map the full 40 s buffer.
+    Returns (t_sync_pc, estimated_fs_hz).
     """
     n = len(t_pc)
     if n < 2:
@@ -486,7 +486,7 @@ def map_hw_to_pc_time(t_pc: np.ndarray, t_esp: np.ndarray) -> tuple[np.ndarray, 
 
     fs_est = (len(x_fit) - 1) / x_span
 
-    # Bước 1: Hồi quy tuyến tính sơ bộ y = a*x + b trên đoạn gần nhất
+    # Step 1: Initial OLS fit y = a*x + b over the trailing window
     x_mean = float(np.mean(x_fit))
     y_mean = float(np.mean(y_fit))
     denom = float(np.sum((x_fit - x_mean) ** 2))
@@ -496,7 +496,7 @@ def map_hw_to_pc_time(t_pc: np.ndarray, t_esp: np.ndarray) -> tuple[np.ndarray, 
     slope = float(np.sum((x_fit - x_mean) * (y_fit - y_mean)) / denom)
     intercept = y_mean - slope * x_mean
 
-    # Bước 2: Loại bỏ các gói bị trễ đột biến do OS/USB (giữ 85% gói đến nhanh/đều nhất)
+    # Step 2: Reject slowest 15% OS/USB delay outliers (keep fastest 85% inliers)
     res = y_fit - (slope * x_fit + intercept)
     cutoff = float(np.percentile(res, 85.0))
     inliers = res <= cutoff
@@ -510,20 +510,20 @@ def map_hw_to_pc_time(t_pc: np.ndarray, t_esp: np.ndarray) -> tuple[np.ndarray, 
             slope = float(np.sum((xi - xi_m) * (yi - yi_m)) / denom_i)
             intercept = yi_m - slope * xi_m
 
-    # Giới hạn độ lệch thạch anh hợp lý (±5%)
+    # Clamp relative clock-rate slope within +/-5%
     slope = float(np.clip(slope, 0.95, 1.05))
     t_sync = t_pc_ref + (slope * (t_esp - t_esp_ref) + intercept)
     return t_sync, fs_est
 
 
 class ChannelBuffer:
-    """Bộ đệm luồng an toàn cho một kênh cảm biến (1 ESP32-S3)."""
+    """Thread-safe circular buffer for one sensor node (one ESP32-S3)."""
 
     def __init__(self, slot: str, port_name: str) -> None:
         self.slot = slot
         self.port_name = port_name
         self.lock = threading.Lock()
-        # Lưu tuple: (t_pc, t_esp_or_nan, red, ir, seq_or_minus1)
+        # Stores tuples: (t_pc, t_esp_or_nan, red, ir, seq_or_minus1)
         self.samples: collections.deque[tuple[float, float, float, float, int]] = (
             collections.deque(maxlen=CHANNEL_BUFFER_MAXLEN)
         )
@@ -547,7 +547,7 @@ class ChannelBuffer:
         ir: float,
     ) -> None:
         with self.lock:
-            # Nếu ESP32 vừa nhấn nút reset (t_esp tụt lùi hoặc nhảy đột ngột > 2s), xóa đệm cũ
+            # Clear buffer if hardware reset causes t_esp to jump backward or > 2 s
             if has_hw_ts and t_esp is not None and self.samples:
                 prev_t_esp = self.samples[-1][1]
                 if not math.isnan(prev_t_esp):
@@ -597,7 +597,7 @@ class ChannelBuffer:
 
 
 class SerialPortThread(threading.Thread):
-    """Luồng đọc blocking độc lập cho 1 cổng COM (không dùng sleep polling)."""
+    """Dedicated blocking serial reader thread for one COM port."""
 
     def __init__(
         self,
@@ -645,7 +645,7 @@ class SerialPortThread(threading.Thread):
 
 
 class CsvPlaybackThread(threading.Thread):
-    """Luồng phát lại dữ liệu từ file CSV thật ở tốc độ 100 Hz để kiểm thử giao diện offline."""
+    """100 Hz CSV playback thread for offline UI testing without hardware."""
 
     def __init__(
         self,
@@ -667,7 +667,7 @@ class CsvPlaybackThread(threading.Thread):
             df = pd.read_csv(self.csv_path)
             required = {"red1", "ir1", "red2", "ir2"}
             if not required.issubset(df.columns):
-                raise ValueError(f"File CSV thiếu cột bắt buộc {required}")
+                raise ValueError(f"CSV file missing required columns {required}")
 
             r1 = df["red1"].to_numpy(dtype=float)
             i1 = df["ir1"].to_numpy(dtype=float)
@@ -675,7 +675,7 @@ class CsvPlaybackThread(threading.Thread):
             i2 = df["ir2"].to_numpy(dtype=float)
             n = len(df)
             if n == 0:
-                raise ValueError("File CSV rỗng")
+                raise ValueError("CSV file is empty")
 
             with self.ch_a.lock:
                 self.ch_a.connected = True
@@ -712,7 +712,7 @@ class CsvPlaybackThread(threading.Thread):
 
 
 # ==============================================================================
-# TRÌNH ĐIỀU PHỐI HỆ THỐNG (WIZARD NHẬN DIỆN TAY + ĐỒNG BỘ + GHI CSV)
+# SYSTEM ORCHESTRATOR (HAND-ID WIZARD + SYNCHRONIZATION + CSV RECORDER)
 # ==============================================================================
 @dataclass
 class RecorderState:
@@ -734,7 +734,7 @@ class RecorderState:
 
 
 class DualPPGSession:
-    """Quản lý toàn bộ phiên thu PPG song phương (Live Serial hoặc CSV Playback)."""
+    """Manages a complete bilateral PPG session (Live Serial or CSV Playback)."""
 
     def __init__(self, recordings_dir: str) -> None:
         self.recordings_dir = recordings_dir
@@ -749,21 +749,21 @@ class DualPPGSession:
         self.ch_b: ChannelBuffer | None = None
         self.threads: list[threading.Thread] = []
 
-        # Ánh xạ cảm biến -> tay ('A' hoặc 'B')
+        # Sensor slot -> hand mapping ('A' or 'B')
         self.left_slot: str = "A"
         self.right_slot: str = "B"
 
-        # State machine nhận diện tự động Tay Trái -> Tay Phải
+        # Automated Left-to-Right hand identification state machine
         # DISCONNECTED | CALIB_WAIT_CLEAR | CALIB_WAIT_LEFT | CALIB_WAIT_RIGHT | MONITORING
         self.state: str = "DISCONNECTED"
-        self.state_message: str = "Chọn 2 cổng COM rồi nhấn Kết nối để bắt đầu."
+        self.state_message: str = "Select 2 COM ports and click Connect to start."
         self.state_warning: str = ""
         self.calib_hold_start: float | None = None
         self.calib_hold_candidate: str | None = None
         self.calib_progress: float = 0.0
         self.connect_time: float = 0.0
 
-        # Trạng thái chuẩn hóa mượt cho 4 đường sóng hiển thị
+        # Smooth display normalization state for the 4 live waveforms
         self.scales: dict[str, float] = {
             "ir_l": 1.0,
             "ir_r": 1.0,
@@ -771,19 +771,19 @@ class DualPPGSession:
             "red_r": 1.0,
         }
 
-        # Cache đặc trưng cho cửa sổ trượt 20s / bước trượt 4s
+        # Cached features for the 20 s sliding window (4 s step)
         self.cached_features: dict[str, Any] | None = None
         self.last_feat_eval_t: float = -1.0
         self.last_feat_contact: tuple[bool, bool] = (False, False)
         self.last_feat_dur_s: float = 0.0
 
-        # Ghi file CSV kiểm thử vào thư mục riêng
+        # Timed synchronized CSV recorder state
         self.recorder = RecorderState()
         self.last_saved_recording: dict[str, Any] | None = None
         self.playback_file: str | None = None
 
     # ------------------------------------------------------------------
-    # ĐIỀU KHIỂN KẾT NỐI & CHẾ ĐỘ
+    # CONNECTION & MODE CONTROLS
     # ------------------------------------------------------------------
     def start_live(
         self,
@@ -794,7 +794,7 @@ class DualPPGSession:
         input_is_inverted: bool = False,
     ) -> dict[str, Any]:
         if not port_a or not port_b or port_a == port_b:
-            raise ValueError("Cần chọn 2 cổng COM khác nhau cho 2 mạch ESP32-S3.")
+            raise ValueError("Please select two distinct COM ports for the two ESP32-S3 boards.")
 
         self.stop()
         with self.lock:
@@ -813,12 +813,12 @@ class DualPPGSession:
             if auto_identify:
                 self._set_calib_state_unlocked(
                     "CALIB_WAIT_CLEAR",
-                    "Bước 0: Đang kiểm tra 2 cảm biến — vui lòng NHẤC cả 2 tay ra khỏi cảm biến.",
+                    "Step 0: Checking both sensors — please LIFT both hands off the sensors.",
                 )
             else:
                 self._set_calib_state_unlocked(
                     "MONITORING",
-                    f"Đang theo dõi liên tục (Trái: {port_a}, Phải: {port_b}).",
+                    f"Monitoring continuously (Left: {port_a}, Right: {port_b}).",
                 )
 
             t1 = SerialPortThread(self.ch_a, baud_rate, self.stop_event)
@@ -831,7 +831,7 @@ class DualPPGSession:
 
     def start_playback(self, csv_path: str, input_is_inverted: bool = True) -> dict[str, Any]:
         if not os.path.exists(csv_path):
-            raise FileNotFoundError(f"Không tìm thấy file CSV: {csv_path}")
+            raise FileNotFoundError(f"CSV file not found: {csv_path}")
 
         self.stop()
         with self.lock:
@@ -848,7 +848,7 @@ class DualPPGSession:
             self._reset_scales_unlocked()
             self._set_calib_state_unlocked(
                 "MONITORING",
-                f"Chế độ phát lại CSV kiểm thử: {self.playback_file}",
+                f"Offline CSV playback mode: {self.playback_file}",
             )
 
             t = CsvPlaybackThread(csv_path, self.ch_a, self.ch_b, self.stop_event, fs=TARGET_FS)
@@ -869,7 +869,7 @@ class DualPPGSession:
             self.ch_b = None
             self.mode = "IDLE"
             self.state = "DISCONNECTED"
-            self.state_message = "Đã ngắt kết nối. Chọn 2 cổng COM rồi nhấn Kết nối."
+            self.state_message = "Disconnected. Select 2 COM ports and click Connect."
             self.state_warning = ""
             self.calib_progress = 0.0
         return {"ok": True, "state": self.state}
@@ -877,41 +877,41 @@ class DualPPGSession:
     def restart_calibration(self) -> dict[str, Any]:
         with self.lock:
             if self.mode != "LIVE" or self.ch_a is None or self.ch_b is None:
-                return {"ok": False, "error": "Chỉ dùng nhận diện tay khi đang kết nối mạch thật."}
+                return {"ok": False, "error": "Hand identification is only available in live hardware mode."}
             self._reset_scales_unlocked()
             self._set_calib_state_unlocked(
                 "CALIB_WAIT_CLEAR",
-                "Bước 0: Vui lòng NHẤC cả 2 tay khỏi cảm biến để nhận diện lại.",
+                "Step 0: Please LIFT both hands off the sensors to re-identify.",
             )
             return {"ok": True, "state": self.state}
 
     def skip_calibration(self) -> dict[str, Any]:
         with self.lock:
             if self.ch_a is None or self.ch_b is None:
-                return {"ok": False, "error": "Chưa kết nối cảm biến."}
+                return {"ok": False, "error": "Sensors are not connected."}
             self._reset_scales_unlocked()
             l_port = self._get_channel_unlocked(self.left_slot).port_name
             r_port = self._get_channel_unlocked(self.right_slot).port_name
             self._set_calib_state_unlocked(
                 "MONITORING",
-                f"Đang theo dõi liên tục (Trái: {l_port}, Phải: {r_port}).",
+                f"Monitoring continuously (Left: {l_port}, Right: {r_port}).",
             )
             return {"ok": True, "state": self.state}
 
     def swap_hands(self) -> dict[str, Any]:
         with self.lock:
             if self.ch_a is None or self.ch_b is None:
-                return {"ok": False, "error": "Chưa kết nối cảm biến."}
+                return {"ok": False, "error": "Sensors are not connected."}
             self.left_slot, self.right_slot = self.right_slot, self.left_slot
             self._reset_scales_unlocked()
             l_port = self._get_channel_unlocked(self.left_slot).port_name
             r_port = self._get_channel_unlocked(self.right_slot).port_name
             if self.state == "MONITORING":
-                self.state_message = f"Đã đảo tay — Trái: {l_port} | Phải: {r_port}"
+                self.state_message = f"Hands swapped — Left: {l_port} | Right: {r_port}"
             return {"ok": True, "left_port": l_port, "right_port": r_port}
 
     # ------------------------------------------------------------------
-    # GHI FILE CSV KIỂM THỬ VÀO THƯ MỤC RIÊNG (CÓ THÔNG TIN NGƯỜI ĐO & TỰ NGẮT)
+    # TIMED SYNCHRONIZED CSV RECORDING WITH METADATA & AUTO-STOP
     # ------------------------------------------------------------------
     @staticmethod
     def _clean_field(val: Any, default: str = "0") -> str:
@@ -927,66 +927,66 @@ class DualPPGSession:
         self,
         duration_s: float,
         delay_s: float = 0.0,
-        ma_so: str = "0",
-        don_vi: str = "0",
-        tuoi: str = "0",
-        chieu_cao: str = "0",
-        can_nang: str = "0",
-        tinh_trang: str = "0",
+        subject_id: str = "0",
+        unit: str = "0",
+        age: str = "0",
+        height_cm: str = "0",
+        weight_kg: str = "0",
+        condition: str = "0",
     ) -> dict[str, Any]:
         try:
             dur = float(duration_s)
         except (TypeError, ValueError):
-            raise ValueError("Bắt buộc phải nhập Thời gian đo là số dương (giây).")
+            raise ValueError("Recording duration must be a positive number (seconds).")
         if dur <= 0:
-            raise ValueError("Thời gian đo phải lớn hơn 0 giây.")
+            raise ValueError("Recording duration must be greater than 0 seconds.")
 
         try:
             delay = float(delay_s) if delay_s not in (None, "") else 0.0
         except (TypeError, ValueError):
-            raise ValueError("Thời gian chuẩn bị (delay) phải là số >= 0.")
+            raise ValueError("Preparation delay must be a number >= 0.")
         if delay < 0:
-            raise ValueError("Thời gian chuẩn bị (delay) không được âm.")
+            raise ValueError("Preparation delay cannot be negative.")
 
         with self.lock:
             if self.state != "MONITORING" or self.ch_a is None or self.ch_b is None:
-                return {"ok": False, "error": "Hãy hoàn tất nhận diện 2 tay trước khi ghi CSV."}
+                return {"ok": False, "error": "Complete bilateral hand identification before recording CSV."}
             if self.recorder.active:
                 return {"ok": True, "file": os.path.basename(self.recorder.file_path or "")}
 
-            f_ma_so = self._clean_field(ma_so, "0")
-            f_don_vi = self._clean_field(don_vi, "0")
-            f_tuoi = self._clean_field(tuoi, "0")
-            f_chieu_cao = self._clean_field(chieu_cao, "0")
-            f_can_nang = self._clean_field(can_nang, "0")
-            f_tinh_trang = self._clean_field(tinh_trang, "0")
+            f_subject_id = self._clean_field(subject_id, "0")
+            f_unit = self._clean_field(unit, "0")
+            f_age = self._clean_field(age, "0")
+            f_height_cm = self._clean_field(height_cm, "0")
+            f_weight_kg = self._clean_field(weight_kg, "0")
+            f_condition = self._clean_field(condition, "0")
 
             bmi_val: float | None = None
             try:
-                h_cm = float(f_chieu_cao)
-                w_kg = float(f_can_nang)
+                h_cm = float(f_height_cm)
+                w_kg = float(f_weight_kg)
                 if h_cm > 0 and w_kg > 0:
                     bmi_val = round(w_kg / ((h_cm / 100.0) ** 2), 2)
             except ValueError:
                 pass
 
             subject_info = {
-                "thoi_gian_do_s": dur,
-                "ma_so": f_ma_so,
-                "don_vi": f_don_vi,
-                "tuoi": f_tuoi,
-                "chieu_cao_cm": f_chieu_cao,
-                "can_nang_kg": f_can_nang,
+                "duration_s": dur,
+                "subject_id": f_subject_id,
+                "unit": f_unit,
+                "age": f_age,
+                "height_cm": f_height_cm,
+                "weight_kg": f_weight_kg,
                 "bmi": bmi_val if bmi_val is not None else 0,
-                "tinh_trang_suc_khoe": f_tinh_trang,
+                "posture_condition": f_condition,
             }
 
             dur_tag = f"{int(dur)}s" if float(dur).is_integer() else f"{dur:g}s"
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             base_name = (
-                f"{self._safe_token(f_don_vi)}_{self._safe_token(f_ma_so)}_"
-                f"{self._safe_token(f_tuoi)}_{self._safe_token(f_chieu_cao)}_"
-                f"{self._safe_token(f_can_nang)}_{self._safe_token(f_tinh_trang)}_"
+                f"{self._safe_token(f_unit)}_{self._safe_token(f_subject_id)}_"
+                f"{self._safe_token(f_age)}_{self._safe_token(f_height_cm)}_"
+                f"{self._safe_token(f_weight_kg)}_{self._safe_token(f_condition)}_"
                 f"{dur_tag}_{ts}"
             )
             csv_name = f"{base_name}.csv"
@@ -996,7 +996,7 @@ class DualPPGSession:
 
             self.last_saved_recording = None
             if delay > 0.0:
-                # Chỉ tạo file sau khi hết thời gian chờ chuẩn bị (hủy lúc chờ sẽ không tạo file rác)
+                # Create CSV file only after preparation delay finishes (cancel leaves no orphan file)
                 self.recorder = RecorderState(
                     active=True,
                     phase="DELAY",
@@ -1043,7 +1043,7 @@ class DualPPGSession:
         if not rec.active:
             return {"ok": True, "saved": False}
 
-        # Nếu hủy trong lúc đang đếm ngược chuẩn bị -> không tạo file nào
+        # Canceling during preparation countdown creates no output file
         if rec.phase == "DELAY" or rec._file_obj is None:
             self.recorder = RecorderState()
             return {"ok": True, "saved": False, "cancelled_during_delay": True}
@@ -1143,11 +1143,11 @@ class DualPPGSession:
             self.calib_progress = 0.0
             if (now - self.connect_time) > 2.5:
                 self.state_warning = (
-                    f"Chưa nhận được gói dữ liệu từ {', '.join(missing)}. "
-                    "Kiểm tra dây nối / cổng COM / nạp firmware IR_R_s3.ino."
+                    f"No packets received from {', '.join(missing)}. "
+                    "Check USB cable / COM port / IR_R_s3.ino firmware."
                 )
             else:
-                self.state_warning = f"Đang chờ dữ liệu từ {', '.join(missing)}..."
+                self.state_warning = f"Waiting for packets from {', '.join(missing)}..."
             return
 
         self.state_warning = ""
@@ -1163,19 +1163,19 @@ class DualPPGSession:
                 if elapsed >= CALIB_CLEAR_HOLD_SEC:
                     self._set_calib_state_unlocked(
                         "CALIB_WAIT_LEFT",
-                        "Bước 1/2: Đặt ngón TAY TRÁI lên một cảm biến bất kỳ (giữ yên ~1 giây)...",
+                        "Step 1/2: Place LEFT HAND finger on either sensor (hold steady ~1 s)...",
                     )
             else:
                 self.calib_hold_start = None
                 self.calib_progress = 0.0
-                self.state_warning = "Đang có ngón tay trên cảm biến — vui lòng NHẤC cả 2 tay ra trước."
+                self.state_warning = "Finger contact detected — please LIFT both hands off first."
 
         elif self.state == "CALIB_WAIT_LEFT":
             if on_a and on_b:
                 self.calib_hold_start = None
                 self.calib_hold_candidate = None
                 self.calib_progress = 0.0
-                self.state_warning = "Phát hiện chạm CẢ 2 cảm biến cùng lúc — hãy chỉ đặt TAY TRÁI trước!"
+                self.state_warning = "Both sensors touched simultaneously — place LEFT HAND only first!"
             elif on_a or on_b:
                 cand = "A" if on_a else "B"
                 if self.calib_hold_candidate != cand:
@@ -1185,7 +1185,7 @@ class DualPPGSession:
                 self.calib_progress = min(1.0, elapsed / CALIB_FINGER_HOLD_SEC)
                 cand_port = info_a["port"] if cand == "A" else info_b["port"]
                 self.state_message = (
-                    f"Bước 1/2: Đang nhận tín hiệu TAY TRÁI trên {cand_port} — giữ yên..."
+                    f"Step 1/2: Detecting LEFT HAND on {cand_port} — hold steady..."
                 )
                 if elapsed >= CALIB_FINGER_HOLD_SEC:
                     self.left_slot = cand
@@ -1193,13 +1193,13 @@ class DualPPGSession:
                     right_port = info_b["port"] if self.right_slot == "B" else info_a["port"]
                     self._set_calib_state_unlocked(
                         "CALIB_WAIT_RIGHT",
-                        f"Đã khóa TAY TRÁI ({cand_port}). Bước 2/2: Giữ Tay Trái và đặt TAY PHẢI lên cảm biến còn lại ({right_port})...",
+                        f"LEFT HAND locked ({cand_port}). Step 2/2: Keep Left steady and place RIGHT HAND on {right_port}...",
                     )
             else:
                 self.calib_hold_start = None
                 self.calib_hold_candidate = None
                 self.calib_progress = 0.0
-                self.state_message = "Bước 1/2: Đặt ngón TAY TRÁI lên một cảm biến bất kỳ (giữ yên ~1 giây)..."
+                self.state_message = "Step 1/2: Place LEFT HAND finger on either sensor (hold steady ~1 s)..."
 
         elif self.state == "CALIB_WAIT_RIGHT":
             left_on = on_a if self.left_slot == "A" else on_b
@@ -1213,18 +1213,18 @@ class DualPPGSession:
                 elapsed = now - self.calib_hold_start
                 self.calib_progress = min(1.0, elapsed / CALIB_FINGER_HOLD_SEC)
                 self.state_message = (
-                    f"Bước 2/2: Đang xác nhận TAY PHẢI trên {r_port} — giữ yên cả 2 tay..."
+                    f"Step 2/2: Confirming RIGHT HAND on {r_port} — keep both hands steady..."
                 )
                 if elapsed >= CALIB_FINGER_HOLD_SEC:
                     self._reset_scales_unlocked()
                     self._set_calib_state_unlocked(
                         "MONITORING",
-                        f"Đã xác nhận 2 tay — Trái: {l_port} | Phải: {r_port}. Đang theo dõi liên tục.",
+                        f"Both hands confirmed — Left: {l_port} | Right: {r_port}. Monitoring continuously.",
                     )
             elif right_on and not left_on:
                 self.calib_hold_start = None
                 self.calib_progress = 0.0
-                self.state_warning = f"Tay Trái ({l_port}) bị nhấc ra — đặt lại cả 2 tay để xác nhận."
+                self.state_warning = f"Left Hand ({l_port}) lifted — place both hands again to confirm."
             else:
                 self.calib_hold_start = None
                 self.calib_progress = 0.0
@@ -1237,7 +1237,7 @@ class DualPPGSession:
         hw_ts_r: bool,
     ) -> dict[str, Any] | None:
         """
-        Đồng bộ hai chuỗi mẫu độc lập (arr_l, arr_r) về cùng một lưới thời gian đều 100 Hz.
+        Resample two independent sample streams (arr_l, arr_r) onto a uniform 100 Hz time grid.
         """
         if len(arr_l) < 25 or len(arr_r) < 25:
             return None
@@ -1256,7 +1256,7 @@ class DualPPGSession:
             span_r = float(t_sync_r[-1] - t_sync_r[0])
             fs_r = (len(t_sync_r) - 1) / span_r if span_r > 0 else TARGET_FS
 
-        # Đảm bảo thứ tự tăng nghiêm ngặt cho np.interp
+        # Enforce strictly increasing timestamps for np.interp
         if np.any(np.diff(t_sync_l) <= 0):
             order_l = np.argsort(t_sync_l)
             t_sync_l, arr_l = t_sync_l[order_l], arr_l[order_l]
@@ -1273,7 +1273,7 @@ class DualPPGSession:
             return None
 
         dt = 1.0 / TARGET_FS
-        # Căn lưới theo bội số cố định của dt để các khung ghi CSV khớp mẫu liên tục
+        # Anchor grid to integer multiples of dt for seamless CSV appends
         k_start = int(math.ceil(t_start / dt))
         k_end = int(math.floor(t_end / dt))
         if k_end - k_start < 50:
@@ -1298,7 +1298,7 @@ class DualPPGSession:
         }
 
     def get_frame_payload(self) -> dict[str, Any]:
-        """Tạo gói JSON đẩy qua WebSocket mỗi ~50 ms (20 FPS)."""
+        """Build WebSocket JSON frame payload (20 FPS target loop)."""
         now = time.perf_counter()
 
         with self.lock:
@@ -1319,7 +1319,7 @@ class DualPPGSession:
             arr_a, info_a = self.ch_a.snapshot()
             arr_b, info_b = self.ch_b.snapshot()
 
-            # Chạy state machine nhận diện tay nếu chưa vào MONITORING
+            # Advance hand-identification state machine until MONITORING
             if self.state in ("CALIB_WAIT_CLEAR", "CALIB_WAIT_LEFT", "CALIB_WAIT_RIGHT"):
                 self._update_calibration_unlocked(now, info_a, info_b)
 
@@ -1407,7 +1407,7 @@ class DualPPGSession:
             red_r_raw = synced["red_r"]
             ir_r_raw = synced["ir_r"]
 
-            # Xử lý đếm ngược chuẩn bị (DELAY) -> mở file và bắt đầu ghi khi hết delay
+            # Handle preparation countdown (DELAY) -> open CSV once delay expires
             if self.recorder.active and self.recorder.phase == "DELAY":
                 rem = self.recorder.delay_s - (now - self.recorder.delay_start_pc)
                 if rem <= 0.0 and self.recorder.file_path:
@@ -1426,7 +1426,7 @@ class DualPPGSession:
                     base_payload["recording"]["phase"] = "DELAY"
                     base_payload["recording"]["delay_remaining_s"] = round(max(0.0, rem), 1)
 
-            # Ghi tiếp các mẫu đồng bộ mới vào CSV nếu đang ở pha RECORDING (tự ngắt khi đủ thời gian đo)
+            # Append new synchronized samples while RECORDING (auto-stop at target duration)
             if self.recorder.active and self.recorder.phase == "RECORDING" and self.recorder._writer is not None:
                 if self.recorder.t0_sync is None:
                     self.recorder.t0_sync = float(t_grid[-1])
@@ -1455,7 +1455,7 @@ class DualPPGSession:
                             self.recorder.sample_count += 1
                         self.recorder.last_written_t = float(t_new[-1])
 
-                        # Tự động dừng ghi khi đạt đủ thời gian đo quy định
+                        # Auto-stop recording once target duration is reached
                         if self.recorder.target_samples > 0 and self.recorder.sample_count >= self.recorder.target_samples:
                             saved_info = self._finalize_recording_unlocked(auto_stopped=True)
                             base_payload["recording"] = {
@@ -1472,7 +1472,7 @@ class DualPPGSession:
                                 self.recorder.sample_count / TARGET_FS, 1
                             )
 
-            # Xác định đoạn liên tục đang chạm tay (chặn lọc qua bước nhảy 0 -> 150,000 gây ringing IIR)
+            # Extract contiguous contact segment (prevents IIR step ringing across 0 -> 150,000)
             def _extract_contiguous_on(
                 red_arr: np.ndarray, ir_arr: np.ndarray
             ) -> tuple[bool, int]:
@@ -1482,7 +1482,7 @@ class DualPPGSession:
                     return False, len(contact)
                 off_idx = np.where(~contact)[0]
                 start_idx = int(off_idx[-1]) + 1 if len(off_idx) > 0 else 0
-                # Bỏ qua 0.3s quá độ ngay sau khi vừa đặt ngón tay
+                # Skip 0.3 s settling transient right after finger placement
                 if start_idx > 0:
                     start_idx = min(len(contact), start_idx + int(0.3 * TARGET_FS))
                 return (len(contact) - start_idx) >= int(1.0 * TARGET_FS), start_idx
@@ -1490,9 +1490,9 @@ class DualPPGSession:
             left_on, st_l = _extract_contiguous_on(red_l_raw, ir_l_raw)
             right_on, st_r = _extract_contiguous_on(red_r_raw, ir_r_raw)
 
-            # Lọc thông dải zero-phase CHỈ trên đoạn chạm tay liên tục (đã gồm vùng đệm quá khứ)
-            # QUAN TRỌNG: Dữ liệu raw từ ESP32 mới CHƯA ĐẢO -> đảo dấu (-1) sau lọc AC
-            # để đỉnh tâm thu luôn hướng LÊN khi hiển thị và phân tích hình thái.
+            # Apply zero-phase bandpass ONLY over contiguous contact segments (with past padding).
+            # IMPORTANT: Raw ESP32 counts are UNINVERTED -> multiply AC by -1 after filtering
+            # so systolic peaks point UPWARD for display and morphological analysis.
             sign_flip = 1.0 if self.input_is_inverted else -1.0
             n_grid = len(t_grid)
 
@@ -1510,7 +1510,7 @@ class DualPPGSession:
 
             t_now = float(t_grid[-1])
 
-            # 1) Cửa sổ hiển thị 5 giây
+            # 1) Trailing 5-second display window
             mask_disp = t_grid >= (t_now - DISPLAY_WINDOW_SEC)
             disp_start_idx = int(np.argmax(mask_disp))
             t_disp = t_grid[mask_disp] - (t_now - DISPLAY_WINDOW_SEC)
@@ -1554,7 +1554,7 @@ class DualPPGSession:
                 self.scales["ir_r"] = 1.0
                 self.scales["red_r"] = 1.0
 
-            # Đỉnh tâm thu trong cửa sổ hiển thị 5s (chỉ tìm trong đoạn đang chạm tay để tránh đỉnh biên)
+            # Systolic peaks in 5 s display window (restricted to active contact segment)
             def _disp_peaks(ac_disp: np.ndarray, is_on: bool, offset: int) -> np.ndarray:
                 if not is_on or offset >= len(ac_disp) - 20:
                     return np.array([], dtype=int)
@@ -1568,7 +1568,7 @@ class DualPPGSession:
             pks_red_l_disp = _disp_peaks(red_l_disp_ac, left_on, off_l)
             pks_red_r_disp = _disp_peaks(red_r_disp_ac, right_on, off_r)
 
-            # 2) Cửa sổ đặc trưng 20 giây, trượt mỗi 4 giây (tích lũy nhanh 1s/lần từ 3s -> 20s)
+            # 2) 20 s sliding feature window, 4 s step (1 s warm-up updates from 3 s -> 20 s)
             feat_base_idx = int(np.argmax(t_grid >= (t_now - FEATURE_WINDOW_SEC)))
             feat_st_l = max(feat_base_idx, st_l)
             feat_st_r = max(feat_base_idx, st_r)
@@ -1605,7 +1605,7 @@ class DualPPGSession:
                     "rise_time_ms": None,
                     "hpw_ms": None,
                     "sqi_psd_pct": 0.0,
-                    "sqi_label": "Chưa đặt tay",
+                    "sqi_label": "No finger",
                     "peaks": np.array([], dtype=int),
                     "cycles": [],
                 }
@@ -1635,7 +1635,7 @@ class DualPPGSession:
                     else empty_hand
                 )
 
-                # Đặc trưng 2 tay tính trên đoạn giao chung cả 2 tay cùng chạm liên tục
+                # Compute bilateral features on overlapping bilateral contact window
                 if left_feat_ready and right_feat_ready and (n_grid - feat_st_both) >= min_feat_samples:
                     feat_l_bi = (
                         feat_l if feat_st_l == feat_st_both
@@ -1669,7 +1669,7 @@ class DualPPGSession:
                 else:
                     feat_bi = {
                         "peak_latency_ms": None,
-                        "lead_text": "Đặt đủ 2 tay (>= 3s) để tính",
+                        "lead_text": "Place both hands (>= 3 s) to compute",
                         "matched_beats": 0,
                         "xcorr_r": None,
                         "ppga_ratio_lr": None,

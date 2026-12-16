@@ -36,7 +36,6 @@ def _resolve_dirs() -> tuple[str, str]:
         os.path.join(script_dir, "web_monitor"),
         os.path.abspath(os.path.join(script_dir, "..", "web_monitor")),
         script_dir,
-        os.path.abspath(os.path.join(script_dir, "..", "..", "PP", "4. Theo dõi liên tục", "web_monitor")),
     ]
     web_dir = next((p for p in web_candidates if os.path.isfile(os.path.join(p, "ppg_core.py"))), None)
     if web_dir is None:
@@ -45,7 +44,6 @@ def _resolve_dirs() -> tuple[str, str]:
     rec_candidates = [
         os.path.join(script_dir, "recordings"),
         os.path.abspath(os.path.join(script_dir, "..", "recordings")),
-        os.path.abspath(os.path.join(script_dir, "..", "..", "PP", "4. Theo dõi liên tục", "recordings")),
     ]
     rec_dir = next((p for p in rec_candidates if os.path.isdir(p)), os.path.join(script_dir, "recordings"))
     return web_dir, rec_dir
@@ -128,9 +126,9 @@ def view_recording(
     print(f" Polarity     : {'Raw 18-bit uninverted' if not input_is_inverted else 'Raw 18-bit inverted'}")
     if subj:
         print(
-            f" Subject Meta : ID={subj.get('ma_so', 0)} | Unit={subj.get('don_vi', 0)} | "
-            f"Age={subj.get('tuoi', 0)} | Height={subj.get('chieu_cao_cm', 0)} cm | "
-            f"Weight={subj.get('can_nang_kg', 0)} kg | Condition={subj.get('tinh_trang_suc_khoe', 0)}"
+            f" Subject Meta : ID={subj.get('subject_id', 0)} | Unit={subj.get('unit', 0)} | "
+            f"Age={subj.get('age', 0)} | Height={subj.get('height_cm', 0)} cm | "
+            f"Weight={subj.get('weight_kg', 0)} kg | Condition={subj.get('posture_condition', 0)}"
         )
     print("-" * 72)
     print(

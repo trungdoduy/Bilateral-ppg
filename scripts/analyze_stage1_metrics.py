@@ -42,7 +42,6 @@ def _resolve_paths(recordings_override: str | None = None) -> tuple[str, str]:
         os.path.join(script_dir, "web_monitor"),
         os.path.abspath(os.path.join(script_dir, "..", "web_monitor")),
         script_dir,
-        os.path.abspath(os.path.join(script_dir, "..", "..", "PP", "4. Theo dõi liên tục", "web_monitor")),
     ]
     web_dir = next((p for p in candidates_web if os.path.isfile(os.path.join(p, "ppg_core.py"))), None)
     if web_dir is None:
@@ -54,7 +53,6 @@ def _resolve_paths(recordings_override: str | None = None) -> tuple[str, str]:
         candidates_rec = [
             os.path.join(script_dir, "recordings"),
             os.path.abspath(os.path.join(script_dir, "..", "recordings")),
-            os.path.abspath(os.path.join(script_dir, "..", "..", "PP", "4. Theo dõi liên tục", "recordings")),
         ]
         rec_dir = next((p for p in candidates_rec if os.path.isdir(p)), "")
     if not rec_dir or not os.path.isdir(rec_dir):
@@ -65,9 +63,9 @@ def _resolve_paths(recordings_override: str | None = None) -> tuple[str, str]:
 RECORDING_SPECS = [
     ("ID 1", "Table, 30s (Trial 1)", "0_1_0_0_0_0_30s_20261205_220931.csv", None),
     ("ID 2", "Table, 30s (Trial 2)", "0_2_0_0_0_0_30s_20261205_221019.csv", None),
-    ("ID 3", "Elevated, 30s", "0_3_0_0_0_nang_tay_30s_20261205_221127.csv", None),
-    ("ID 4 (full)", "Lowered, 30s (0-30s)", "0_4_0_0_0_thap_tay_30s_20261205_221237.csv", None),
-    ("ID 4 (10-30s)", "Lowered, 20s stable (t>10s)", "0_4_0_0_0_thap_tay_30s_20261205_221237.csv", (10.0, 30.0)),
+    ("ID 3", "Elevated, 30s", "0_3_0_0_0_elevated_30s_20261205_221127.csv", None),
+    ("ID 4 (full)", "Lowered, 30s (0-30s)", "0_4_0_0_0_lowered_30s_20261205_221237.csv", None),
+    ("ID 4 (10-30s)", "Lowered, 20s stable (t>10s)", "0_4_0_0_0_lowered_30s_20261205_221237.csv", (10.0, 30.0)),
     ("ID 5", "Table, 60s", "0_5_0_0_0_0_60s_20261205_221445.csv", None),
 ]
 

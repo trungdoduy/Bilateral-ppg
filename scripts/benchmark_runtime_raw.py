@@ -70,7 +70,6 @@ def _resolve_web_monitor_dir() -> str:
         os.path.join(script_dir, "web_monitor"),
         os.path.abspath(os.path.join(script_dir, "..", "web_monitor")),
         script_dir,
-        os.path.abspath(os.path.join(script_dir, "..", "..", "PP", "4. Theo dõi liên tục", "web_monitor")),
     ]
     for path in candidates:
         if os.path.isfile(os.path.join(path, "ppg_core.py")) and os.path.isfile(os.path.join(path, "server.py")):

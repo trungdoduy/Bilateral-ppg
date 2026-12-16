@@ -1,8 +1,8 @@
 """
 Lightweight per-cycle bilateral PPG feature and peak-latency extractor.
 
-Renamed from `Trích xuất 2 tay.py`; imports shared DSP helpers from
-`extract_offline_features.py` with identical Stage 1 algorithms.
+Imports shared DSP helpers from `extract_offline_features.py` with identical
+signal processing algorithms.
 
 Usage:
     python extract_bilateral_cycles.py --file ../recordings/0_5_0_0_0_0_60s_20261205_221445.csv --no-show

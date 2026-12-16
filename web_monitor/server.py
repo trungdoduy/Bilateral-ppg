@@ -1,7 +1,7 @@
 """
-Web Server cục bộ (aiohttp HTTP + WebSocket) cho hệ thống giám sát PPG song phương.
-Chạy 100% offline, tự động quét cổng COM, hỗ trợ nhận diện Tay Trái -> Tay Phải,
-phát lại CSV kiểm thử và lưu bản ghi đồng bộ vào thư mục riêng `recordings/`.
+Local offline Web Server (aiohttp HTTP + WebSocket) for the bilateral PPG monitor.
+Runs 100% offline with automatic COM port scanning, Left-to-Right hand identification,
+offline CSV playback, and synchronized 100 Hz recording to `recordings/`.
 """
 
 from __future__ import annotations
@@ -28,12 +28,11 @@ from ppg_core import (  # noqa: E402
 
 PARENT_MONITOR_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
 RECORDINGS_DIR = os.path.join(PARENT_MONITOR_DIR, "recordings")
-HUMAN_DATA_DIR = os.path.abspath(os.path.join(PARENT_MONITOR_DIR, "..", "5. Thu người"))
 INDEX_HTML_PATH = os.path.join(CURRENT_DIR, "index.html")
 
 
 def discover_playback_csvs() -> list[dict[str, Any]]:
-    """Tìm các file CSV 4 kênh có thể dùng để kiểm thử giao diện (recordings/ và 5. Thu người/)."""
+    """Discover 4-channel CSV recordings available for offline UI playback."""
     items: list[dict[str, Any]] = []
 
     if os.path.isdir(RECORDINGS_DIR):
@@ -54,16 +53,6 @@ def discover_playback_csvs() -> list[dict[str, Any]]:
                 "name": f"[recordings] {fname}",
                 "path": full_path,
                 "input_is_inverted": inverted,
-            })
-
-    if os.path.isdir(HUMAN_DATA_DIR):
-        for fname in sorted(os.listdir(HUMAN_DATA_DIR)):
-            if not fname.lower().endswith(".csv"):
-                continue
-            items.append({
-                "name": f"[5. Thu người] {fname}",
-                "path": os.path.join(HUMAN_DATA_DIR, fname),
-                "input_is_inverted": True,  # Thu bằng firmware cũ đã đảo 262143 - raw
             })
 
     return items
@@ -133,12 +122,12 @@ def create_app(recordings_dir: str = RECORDINGS_DIR) -> web.Application:
                 session.start_recording(
                     duration_s=data.get("duration_s"),
                     delay_s=data.get("delay_s", 0),
-                    ma_so=data.get("ma_so", "0"),
-                    don_vi=data.get("don_vi", "0"),
-                    tuoi=data.get("tuoi", "0"),
-                    chieu_cao=data.get("chieu_cao", "0"),
-                    can_nang=data.get("can_nang", "0"),
-                    tinh_trang=data.get("tinh_trang", "0"),
+                    subject_id=data.get("subject_id", "0"),
+                    unit=data.get("unit", "0"),
+                    age=data.get("age", "0"),
+                    height_cm=data.get("height_cm", "0"),
+                    weight_kg=data.get("weight_kg", "0"),
+                    condition=data.get("condition", "0"),
                 )
             )
         except Exception as exc:
@@ -162,7 +151,7 @@ def create_app(recordings_dir: str = RECORDINGS_DIR) -> web.Application:
             while not ws.closed:
                 payload = await asyncio.to_thread(session.get_frame_payload)
                 await ws.send_json(payload)
-                await asyncio.sleep(0.05)  # ~20 FPS
+                await asyncio.sleep(0.05)  # 20 FPS loop target (10.65 FPS achieved live on Windows)
         except (ConnectionResetError, asyncio.CancelledError):
             pass
         finally:
@@ -194,10 +183,10 @@ def run_server(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = T
     app = create_app()
     url = f"http://{host}:{port}"
     print("=" * 68)
-    print(" HỆ THỐNG GIÁM SÁT PPG SONG PHƯƠNG REAL-TIME (WEB UI - OFFLINE)")
-    print(f" Địa chỉ truy cập : {url}")
-    print(f" Thư mục lưu CSV  : {RECORDINGS_DIR}")
-    print(" Nhấn Ctrl+C để dừng máy chủ.")
+    print(" BILATERAL PPG REAL-TIME MONITORING SYSTEM (OFFLINE WEB UI)")
+    print(f" Server URL       : {url}")
+    print(f" Recordings dir   : {RECORDINGS_DIR}")
+    print(" Press Ctrl+C to stop the server.")
     print("=" * 68)
 
     if open_browser:
@@ -214,9 +203,9 @@ def run_server(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = T
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Chạy Web Monitor PPG song phương 2 tay.")
-    parser.add_argument("--host", default="127.0.0.1", help="Địa chỉ host (mặc định 127.0.0.1).")
-    parser.add_argument("--port", type=int, default=8000, help="Cổng HTTP/WebSocket (mặc định 8000).")
-    parser.add_argument("--no-browser", action="store_true", help="Không tự mở trình duyệt.")
+    parser = argparse.ArgumentParser(description="Run the Bilateral PPG Real-Time Web Monitor.")
+    parser.add_argument("--host", default="127.0.0.1", help="Host address (default: 127.0.0.1).")
+    parser.add_argument("--port", type=int, default=8000, help="HTTP/WebSocket port (default: 8000).")
+    parser.add_argument("--no-browser", action="store_true", help="Do not automatically open the browser.")
     args = parser.parse_args()
     run_server(host=args.host, port=args.port, open_browser=not args.no_browser)

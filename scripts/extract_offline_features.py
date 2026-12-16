@@ -1,7 +1,7 @@
 """
 Comprehensive Offline Bilateral PPG Feature Extraction Pipeline (60+ features).
 
-Renamed from `Dac_trung_cho_20s_PPG.py` with identical frozen Stage 1 DSP algorithms:
+Implements the offline DSP analysis workflow:
 - Supports raw uninverted (ESP32-S3 FIFO) and legacy inverted 18-bit CSVs (`--polarity auto|raw|inverted`),
   as well as synchronized `t_sync_s` timestamps.
 - Zero-phase 4th-order Butterworth bandpass (0.5-15.0 Hz) for morphology + 0.5 Hz low-pass DC.
@@ -348,11 +348,10 @@ def estimate_spo2_maxim(red_raw, ir_raw, red_ac, ir_ac, input_is_inverted: bool,
 
 
 def pick_default_input_csv(base_dir: str) -> tuple[str, float | None]:
-    """Select the most recent synchronized recording from recordings/ (with legacy fallbacks)."""
+    """Select the most recent synchronized recording from recordings/."""
     rec_candidates = [
         os.path.abspath(os.path.join(base_dir, "..", "recordings")),
         os.path.abspath(os.path.join(base_dir, "recordings")),
-        os.path.abspath(os.path.join(base_dir, "..", "4. Theo dõi liên tục", "recordings")),
     ]
     for rec_dir in rec_candidates:
         if os.path.isdir(rec_dir):
@@ -363,17 +362,7 @@ def pick_default_input_csv(base_dir: str) -> tuple[str, float | None]:
             if rec_csvs:
                 return rec_csvs[0], None
 
-    human_dir = os.path.abspath(os.path.join(base_dir, "..", "5. Thu người"))
-    if os.path.isdir(human_dir):
-        human_csvs = sorted(
-            [os.path.join(human_dir, f) for f in os.listdir(human_dir) if f.lower().endswith(".csv")],
-            reverse=True,
-        )
-        if human_csvs:
-            return human_csvs[0], 30.0
-
-    legacy_file = os.path.abspath(os.path.join(base_dir, "..", "2. Xử lí dữ liệu", "2 tay", "ppg_4_channels_cleaned.csv"))
-    return legacy_file, 20.0
+    raise FileNotFoundError(f"No synchronized CSV recordings found in {rec_candidates}")
 
 
 def extract_all_20s_ppg_features(

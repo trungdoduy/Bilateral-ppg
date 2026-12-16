@@ -13,13 +13,13 @@
   "polarity": "raw_uninverted",
   "data_type": "raw_adc_18bit_synchronized",
   "subject_info": {
-    "thoi_gian_do_s": 30.0,
-    "ma_so": "2",
-    "don_vi": "0",
-    "tuoi": "0",
-    "chieu_cao_cm": "0",
-    "can_nang_kg": "0",
+    "duration_s": 30.0,
+    "subject_id": "2",
+    "unit": "0",
+    "age": "0",
+    "height_cm": "0",
+    "weight_kg": "0",
     "bmi": 0,
-    "tinh_trang_suc_khoe": "0"
+    "posture_condition": "table_rest"
   }
 }

@@ -1,5 +1,5 @@
 {
-  "csv_file": "0_4_0_0_0_thap_tay_30s_20261205_221237.csv",
+  "csv_file": "0_4_0_0_0_lowered_30s_20261205_221237.csv",
   "started_at": "2026-12-05T22:12:37",
   "stopped_at": "2026-12-05T22:13:07",
   "auto_stopped": true,
@@ -13,13 +13,13 @@
   "polarity": "raw_uninverted",
   "data_type": "raw_adc_18bit_synchronized",
   "subject_info": {
-    "thoi_gian_do_s": 30.0,
-    "ma_so": "4",
-    "don_vi": "0",
-    "tuoi": "0",
-    "chieu_cao_cm": "0",
-    "can_nang_kg": "0",
+    "duration_s": 30.0,
+    "subject_id": "4",
+    "unit": "0",
+    "age": "0",
+    "height_cm": "0",
+    "weight_kg": "0",
     "bmi": 0,
-    "tinh_trang_suc_khoe": "thap tay"
+    "posture_condition": "lowered"
   }
 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Giám Sát PPG Song Phương 2 Tay — ESP32-S3</title>
+  <title>Bilateral Fingertip PPG Monitor — 2 × ESP32-S3</title>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -433,7 +433,7 @@
 
     .hidden { display: none !important; }
 
-    /* Modal nhập thông tin ghi mẫu */
+    /* Recording metadata modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -504,44 +504,44 @@
     <div class="brand">
       <div id="statusDot" class="brand-dot"></div>
       <div>
-        <h1>Giám Sát Tín Hiệu PPG Song Phương (2 × ESP32-S3)</h1>
-        <div class="sub">Đồng bộ thời gian 100 Hz • Lọc Butterworth Zero-Phase • Trích xuất đặc trưng cơ bản</div>
+        <h1>Bilateral Fingertip PPG Monitor (2 × ESP32-S3)</h1>
+        <div class="sub">100 Hz Clock Sync • Zero-Phase Butterworth Filtering • Core Feature Extraction</div>
       </div>
     </div>
 
     <div class="controls">
       <div class="field">
-        <span>Cổng A:</span>
+        <span>Port A:</span>
         <input id="portA" class="port-input" list="comPortsList" placeholder="COM10" />
       </div>
       <div class="field">
-        <span>Cổng B:</span>
+        <span>Port B:</span>
         <input id="portB" class="port-input" list="comPortsList" placeholder="COM11" />
       </div>
       <datalist id="comPortsList"></datalist>
 
-      <button id="btnRefresh" title="Quét lại cổng COM">Quét COM</button>
+      <button id="btnRefresh" title="Rescan COM ports">Scan COM</button>
 
-      <label class="chk" title="Hướng dẫn đặt Tay Trái rồi Tay Phải để máy tự nhận diện cổng">
+      <label class="chk" title="Guide Left-to-Right finger placement to auto-map COM ports">
         <input id="chkAutoId" type="checkbox" checked />
-        Tự nhận diện tay
+        Auto hand ID
       </label>
 
-      <label class="chk" title="Chỉ bật nếu ESP32 vẫn đang chạy firmware cũ (đã đảo 262143 - raw)">
+      <label class="chk" title="Enable only for legacy inverted firmware (262143 - raw)">
         <input id="chkInverted" type="checkbox" />
-        FW cũ (đã đảo)
+        Legacy FW (inverted)
       </label>
 
-      <button id="btnConnect" class="primary">Kết nối</button>
-      <button id="btnDisconnect" class="danger" disabled>Ngắt</button>
-      <button id="btnRecalib" disabled>Nhận diện lại</button>
-      <button id="btnSwap" disabled>Đảo Trái ↔ Phải</button>
+      <button id="btnConnect" class="primary">Connect</button>
+      <button id="btnDisconnect" class="danger" disabled>Disconnect</button>
+      <button id="btnRecalib" disabled>Re-identify</button>
+      <button id="btnSwap" disabled>Swap Left ↔ Right</button>
 
-      <button id="btnRecord" disabled>Ghi mẫu CSV</button>
+      <button id="btnRecord" disabled>Record CSV</button>
 
       <div class="field">
         <select id="playbackSelect" class="playback-select"></select>
-        <button id="btnPlayback">Chạy CSV mẫu</button>
+        <button id="btnPlayback">Play CSV</button>
       </div>
     </div>
   </header>
@@ -550,15 +550,15 @@
   <section id="wizardBanner" class="wizard-banner">
     <div class="wizard-top">
       <div>
-        <div id="wizardMsg" class="wizard-msg">Chọn 2 cổng COM rồi nhấn Kết nối (hoặc bấm "Chạy CSV mẫu" để kiểm thử giao diện).</div>
+        <div id="wizardMsg" class="wizard-msg">Select 2 COM ports and click Connect (or click "Play CSV" for offline replay).</div>
         <div id="wizardWarn" class="wizard-warn hidden"></div>
       </div>
       <div class="wizard-steps">
-        <span id="step0" class="step-pill">0. Kiểm tra nền</span>
-        <span id="step1" class="step-pill">1. Tay Trái</span>
-        <span id="step2" class="step-pill">2. Tay Phải</span>
-        <span id="step3" class="step-pill">3. Theo dõi</span>
-        <button id="btnSkipCalib" class="hidden">Bỏ qua nhận diện</button>
+        <span id="step0" class="step-pill">0. Baseline check</span>
+        <span id="step1" class="step-pill">1. Left Hand</span>
+        <span id="step2" class="step-pill">2. Right Hand</span>
+        <span id="step3" class="step-pill">3. Monitoring</span>
+        <button id="btnSkipCalib" class="hidden">Skip calibration</button>
       </div>
     </div>
 
@@ -569,22 +569,22 @@
     <div id="sensorHealthRow" class="sensor-health-row hidden">
       <div id="chipA" class="sensor-chip">
         <div>
-          <strong id="chipAPort">Cảm biến A</strong>
-          <div id="chipADetail" class="sub">Chưa có dữ liệu</div>
+          <strong id="chipAPort">Sensor A</strong>
+          <div id="chipADetail" class="sub">No data yet</div>
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
           <span id="chipAAssign" class="badge hidden"></span>
-          <span id="chipAState" class="badge">Chờ</span>
+          <span id="chipAState" class="badge">Waiting</span>
         </div>
       </div>
       <div id="chipB" class="sensor-chip">
         <div>
-          <strong id="chipBPort">Cảm biến B</strong>
-          <div id="chipBDetail" class="sub">Chưa có dữ liệu</div>
+          <strong id="chipBPort">Sensor B</strong>
+          <div id="chipBDetail" class="sub">No data yet</div>
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
           <span id="chipBAssign" class="badge hidden"></span>
-          <span id="chipBState" class="badge">Chờ</span>
+          <span id="chipBState" class="badge">Waiting</span>
         </div>
       </div>
     </div>
@@ -596,15 +596,15 @@
       <!-- CHART 1: IR CHANNEL -->
       <div class="chart-card">
         <div class="chart-header">
-          <div class="chart-title">Khung 1: Tín hiệu PPG Kênh Hồng Ngoại (IR) — Đã lọc 0.5–8 Hz &amp; đảo chiều hiển thị</div>
+          <div class="chart-title">Panel 1: PPG Infrared (IR) Channel — Filtered 0.5–8 Hz &amp; Inverted Display</div>
           <div class="legend">
             <span class="legend-item">
               <span class="swatch" style="background: var(--blue);"></span>
-              <span id="legendIrLeft">Tay Trái</span>
+              <span id="legendIrLeft">Left Hand</span>
             </span>
             <span class="legend-item">
               <span class="swatch" style="background: var(--red);"></span>
-              <span id="legendIrRight">Tay Phải</span>
+              <span id="legendIrRight">Right Hand</span>
             </span>
           </div>
         </div>
@@ -616,15 +616,15 @@
       <!-- CHART 2: RED CHANNEL -->
       <div class="chart-card">
         <div class="chart-header">
-          <div class="chart-title">Khung 2: Tín hiệu PPG Kênh Ánh Sáng Đỏ (Red) — Đã lọc 0.5–8 Hz &amp; đảo chiều hiển thị</div>
+          <div class="chart-title">Panel 2: PPG Red Light (Red) Channel — Filtered 0.5–8 Hz &amp; Inverted Display</div>
           <div class="legend">
             <span class="legend-item">
               <span class="swatch" style="background: #2563eb;"></span>
-              <span id="legendRedLeft">Tay Trái</span>
+              <span id="legendRedLeft">Left Hand</span>
             </span>
             <span class="legend-item">
               <span class="swatch" style="background: var(--orange);"></span>
-              <span id="legendRedRight">Tay Phải</span>
+              <span id="legendRedRight">Right Hand</span>
             </span>
           </div>
         </div>
@@ -638,24 +638,24 @@
       <!-- LEFT HAND FEATURES -->
       <div class="feat-card left-card">
         <div class="feat-header">
-          <h2>Đặc Trưng Tay Trái <span id="leftPortTag" style="color:var(--blue); font-weight:500;"></span></h2>
-          <span id="leftSqiBadge" class="badge">Chờ tín hiệu</span>
+          <h2>Left Hand Features <span id="leftPortTag" style="color:var(--blue); font-weight:500;"></span></h2>
+          <span id="leftSqiBadge" class="badge">Waiting</span>
         </div>
         <div class="metric-grid">
           <div class="metric-box">
-            <div class="metric-label">Nhịp tim (HR)</div>
+            <div class="metric-label">Heart Rate (HR)</div>
             <div class="metric-val"><span id="l_hr">--</span><span class="metric-unit">BPM</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Ước lượng SpO₂ (Maxim)</div>
+            <div class="metric-label">Uncalibrated SpO₂ (AC_rms)</div>
             <div class="metric-val"><span id="l_spo2">--</span><span class="metric-unit">%</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">HRV ngắn hạn (RMSSD)</div>
+            <div class="metric-label">Short-Term HRV (RMSSD)</div>
             <div class="metric-val"><span id="l_rmssd">--</span><span class="metric-unit">ms</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Chất lượng sóng (SQI)</div>
+            <div class="metric-label">Signal Quality (SQI)</div>
             <div class="metric-val"><span id="l_sqi">--</span><span class="metric-unit">%</span></div>
           </div>
           <div class="metric-box">
@@ -663,7 +663,7 @@
             <div class="metric-val"><span id="l_rt">--</span><span class="metric-unit">ms</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Độ rộng 50% (HPW)</div>
+            <div class="metric-label">Half-Peak Width (HPW)</div>
             <div class="metric-val"><span id="l_hpw">--</span><span class="metric-unit">ms</span></div>
           </div>
         </div>
@@ -672,24 +672,24 @@
       <!-- RIGHT HAND FEATURES -->
       <div class="feat-card right-card">
         <div class="feat-header">
-          <h2>Đặc Trưng Tay Phải <span id="rightPortTag" style="color:var(--red); font-weight:500;"></span></h2>
-          <span id="rightSqiBadge" class="badge">Chờ tín hiệu</span>
+          <h2>Right Hand Features <span id="rightPortTag" style="color:var(--red); font-weight:500;"></span></h2>
+          <span id="rightSqiBadge" class="badge">Waiting</span>
         </div>
         <div class="metric-grid">
           <div class="metric-box">
-            <div class="metric-label">Nhịp tim (HR)</div>
+            <div class="metric-label">Heart Rate (HR)</div>
             <div class="metric-val"><span id="r_hr">--</span><span class="metric-unit">BPM</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Ước lượng SpO₂ (Maxim)</div>
+            <div class="metric-label">Uncalibrated SpO₂ (AC_rms)</div>
             <div class="metric-val"><span id="r_spo2">--</span><span class="metric-unit">%</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">HRV ngắn hạn (RMSSD)</div>
+            <div class="metric-label">Short-Term HRV (RMSSD)</div>
             <div class="metric-val"><span id="r_rmssd">--</span><span class="metric-unit">ms</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Chất lượng sóng (SQI)</div>
+            <div class="metric-label">Signal Quality (SQI)</div>
             <div class="metric-val"><span id="r_sqi">--</span><span class="metric-unit">%</span></div>
           </div>
           <div class="metric-box">
@@ -697,7 +697,7 @@
             <div class="metric-val"><span id="r_rt">--</span><span class="metric-unit">ms</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Độ rộng 50% (HPW)</div>
+            <div class="metric-label">Half-Peak Width (HPW)</div>
             <div class="metric-val"><span id="r_hpw">--</span><span class="metric-unit">ms</span></div>
           </div>
         </div>
@@ -706,29 +706,29 @@
       <!-- BILATERAL FEATURES -->
       <div class="feat-card bi-card">
         <div class="feat-header">
-          <h2>Đặc Trưng Hai Tay (Bilateral)</h2>
-          <span id="biBeatsBadge" class="badge">0 nhịp khớp</span>
+          <h2>Bilateral Features</h2>
+          <span id="biBeatsBadge" class="badge">0 matched beats</span>
         </div>
         <div class="metric-grid">
           <div class="metric-box wide">
-            <div class="metric-label">Độ lệch đỉnh hai tay — Bilateral Peak Latency (ΔT = t<sub>Phải</sub> − t<sub>Trái</sub>)</div>
+            <div class="metric-label">Bilateral Peak Latency (ΔT = t<sub>Right</sub> − t<sub>Left</sub>)</div>
             <div class="metric-val"><span id="bi_lat">--</span><span class="metric-unit">ms</span></div>
-            <div id="bi_lead" class="metric-sub">Chưa đủ dữ liệu</div>
+            <div id="bi_lead" class="metric-sub">Insufficient data</div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Tương quan chéo (Zero-lag r)</div>
+            <div class="metric-label">Zero-Lag Cross-Correlation (r)</div>
             <div class="metric-val"><span id="bi_corr">--</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Tỷ số biên độ (PPGA L/R)</div>
+            <div class="metric-label">Pulse Amplitude Ratio (PPGA L/R)</div>
             <div class="metric-val"><span id="bi_ppga">--</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Chênh lệch HR (|ΔHR|)</div>
+            <div class="metric-label">Heart Rate Difference (|ΔHR|)</div>
             <div class="metric-val"><span id="bi_dhr">--</span><span class="metric-unit">BPM</span></div>
           </div>
           <div class="metric-box">
-            <div class="metric-label">Chênh lệch RT (|ΔRT|)</div>
+            <div class="metric-label">Rise Time Difference (|ΔRT|)</div>
             <div class="metric-val"><span id="bi_drt">--</span><span class="metric-unit">ms</span></div>
           </div>
         </div>
@@ -738,54 +738,54 @@
 
   <!-- FOOTER STATUS -->
   <footer class="footer">
-    <div id="footerSync">Trạng thái đồng bộ: Chưa kết nối</div>
-    <div id="footerRecord">Lưu CSV thô đồng bộ: recordings/ (chưa ghi)</div>
+    <div id="footerSync">Sync status: Disconnected</div>
+    <div id="footerRecord">Synchronized CSV output: recordings/ (idle)</div>
   </footer>
 
   <!-- MODAL NHẬP THÔNG TIN GHI MẪU -->
   <div id="recordModal" class="modal-backdrop hidden">
     <div class="modal-box">
-      <h3>Thông Tin Ghi Mẫu PPG Thô Đồng Bộ (100 Hz)</h3>
+      <h3>Synchronized 100 Hz Raw PPG Recording Setup</h3>
       <div style="font-size:12px; color:var(--muted);">
-        Bắt buộc nhập <b>Thời gian đo</b> (hệ thống tự dừng khi đủ thời gian). Các mục khác để trống sẽ tự lưu là <code>0</code>.
+        Enter a positive <b>Duration</b> (recording auto-stops on completion). Blank optional fields default to <code>0</code>.
       </div>
       <div class="modal-grid">
         <div class="form-group">
-          <label for="recDuration">Thời gian đo (giây) <strong>*</strong></label>
-          <input id="recDuration" type="number" min="1" step="1" value="30" placeholder="VD: 20 hoặc 30" required />
+          <label for="recDuration">Duration (seconds) <strong>*</strong></label>
+          <input id="recDuration" type="number" min="1" step="1" value="30" placeholder="e.g., 30 or 60" required />
         </div>
         <div class="form-group">
-          <label for="recDelay">Delay chuẩn bị (giây)</label>
+          <label for="recDelay">Preparation delay (seconds)</label>
           <input id="recDelay" type="number" min="0" step="1" value="5" placeholder="0" />
         </div>
         <div class="form-group">
-          <label for="recMaSo">Mã số</label>
-          <input id="recMaSo" type="text" placeholder="0" />
+          <label for="recSubjectId">Subject ID</label>
+          <input id="recSubjectId" type="text" placeholder="0" />
         </div>
         <div class="form-group">
-          <label for="recDonVi">Đơn vị</label>
-          <input id="recDonVi" type="text" placeholder="0" />
+          <label for="recUnit">Unit</label>
+          <input id="recUnit" type="text" placeholder="0" />
         </div>
         <div class="form-group">
-          <label for="recTuoi">Tuổi</label>
-          <input id="recTuoi" type="number" min="0" placeholder="0" />
+          <label for="recAge">Age</label>
+          <input id="recAge" type="number" min="0" placeholder="0" />
         </div>
         <div class="form-group">
-          <label for="recChieuCao">Chiều cao (cm)</label>
-          <input id="recChieuCao" type="number" min="0" step="0.1" placeholder="0" />
+          <label for="recHeightCm">Height (cm)</label>
+          <input id="recHeightCm" type="number" min="0" step="0.1" placeholder="0" />
         </div>
         <div class="form-group">
-          <label for="recCanNang">Cân nặng (kg)</label>
-          <input id="recCanNang" type="number" min="0" step="0.1" placeholder="0" />
+          <label for="recWeightKg">Weight (kg)</label>
+          <input id="recWeightKg" type="number" min="0" step="0.1" placeholder="0" />
         </div>
         <div class="form-group">
-          <label for="recTinhTrang">Tình trạng sức khỏe</label>
-          <input id="recTinhTrang" type="text" placeholder="0 (VD: BinhThuong)" />
+          <label for="recCondition">Posture / Condition</label>
+          <input id="recCondition" type="text" placeholder="0 (VD: BinhThuong)" />
         </div>
       </div>
       <div class="modal-actions">
-        <button id="btnCancelRecord">Hủy</button>
-        <button id="btnConfirmRecord" class="primary">Bắt đầu ghi</button>
+        <button id="btnCancelRecord">Cancel</button>
+        <button id="btnConfirmRecord" class="primary">Start Recording</button>
       </div>
     </div>
   </div>
@@ -835,7 +835,7 @@
         if (playbackFiles.length === 0) {
           const opt = document.createElement("option");
           opt.value = "";
-          opt.textContent = "(Không có file CSV mẫu)";
+          opt.textContent = "(No CSV recordings found)";
           sel.appendChild(opt);
         } else {
           playbackFiles.forEach((f, idx) => {
@@ -846,7 +846,7 @@
           });
         }
       } catch (err) {
-        alert("Lỗi quét cổng COM: " + err.message);
+        alert("COM scan error: " + err.message);
       }
     }
 
@@ -861,7 +861,7 @@
           input_is_inverted: el("chkInverted").checked,
         });
       } catch (err) {
-        alert("Không thể kết nối: " + err.message);
+        alert("Connection failed: " + err.message);
       }
     });
 
@@ -907,7 +907,7 @@
           if (res.saved) {
             lastNotifiedFile = res.file;
             await refreshPorts();
-            el("footerRecord").textContent = `Đã lưu thủ công: recordings/${res.file} (${res.samples} mẫu • ${res.duration_s}s)`;
+            el("footerRecord").textContent = `Saved manually: recordings/${res.file} (${res.samples} samples • ${res.duration_s}s)`;
           }
         } catch (err) {
           alert(err.message);
@@ -923,12 +923,12 @@
       const durVal = Number(el("recDuration").value);
       const delayVal = Number(el("recDelay").value || 0);
       if (!durVal || durVal <= 0) {
-        alert("Bắt buộc phải nhập Thời gian đo > 0 (giây).");
+        alert("Duration must be > 0 seconds.");
         el("recDuration").focus();
         return;
       }
       if (isNaN(delayVal) || delayVal < 0) {
-        alert("Thời gian Delay chuẩn bị phải >= 0 (giây).");
+        alert("Preparation delay must be >= 0 seconds.");
         el("recDelay").focus();
         return;
       }
@@ -936,16 +936,16 @@
         await apiJson("/api/record/start", "POST", {
           duration_s: durVal,
           delay_s: delayVal,
-          ma_so: el("recMaSo").value.trim() || "0",
-          don_vi: el("recDonVi").value.trim() || "0",
-          tuoi: el("recTuoi").value.trim() || "0",
-          chieu_cao: el("recChieuCao").value.trim() || "0",
-          can_nang: el("recCanNang").value.trim() || "0",
-          tinh_trang: el("recTinhTrang").value.trim() || "0",
+          subject_id: el("recSubjectId").value.trim() || "0",
+          unit: el("recUnit").value.trim() || "0",
+          age: el("recAge").value.trim() || "0",
+          height_cm: el("recHeightCm").value.trim() || "0",
+          weight_kg: el("recWeightKg").value.trim() || "0",
+          condition: el("recCondition").value.trim() || "0",
         });
         el("recordModal").classList.add("hidden");
       } catch (err) {
-        alert("Không thể bắt đầu ghi: " + err.message);
+        alert("Failed to start recording: " + err.message);
       }
     });
 
@@ -953,7 +953,7 @@
       const idx = Number(el("playbackSelect").value);
       const item = playbackFiles[idx];
       if (!item) {
-        alert("Chưa có file CSV mẫu để phát lại.");
+        alert("No CSV recording selected for playback.");
         return;
       }
       try {
@@ -962,7 +962,7 @@
           input_is_inverted: item.input_is_inverted,
         });
       } catch (err) {
-        alert("Lỗi phát lại CSV: " + err.message);
+        alert("CSV playback error: " + err.message);
       }
     });
 
@@ -1042,7 +1042,7 @@
         ctx.font = "13px Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("Đang chờ tín hiệu PPG...", padL + plotW / 2, padT + plotH / 2);
+        ctx.fillText("Waiting for PPG signal...", padL + plotW / 2, padT + plotH / 2);
         return;
       }
 
@@ -1081,23 +1081,23 @@
 
     function updateSqiBadge(id, label) {
       const node = el(id);
-      node.textContent = label || "Chờ tín hiệu";
+      node.textContent = label || "Waiting";
       node.className = "badge";
-      if (label === "Tốt") node.classList.add("ok");
-      else if (label === "Trung bình") node.classList.add("warn");
-      else if (label === "Nhiễu" || label === "Chưa đặt tay") node.classList.add("bad");
+      if (label === "Good") node.classList.add("ok");
+      else if (label === "Moderate") node.classList.add("warn");
+      else if (label === "Noisy" || label === "No finger" || label === "Low signal") node.classList.add("bad");
     }
 
     function updateSensorChip(prefix, slotInfo) {
       if (!slotInfo) return;
       el(`${prefix}Port`).textContent = slotInfo.port || prefix;
       if (slotInfo.error) {
-        el(`${prefix}Detail`).textContent = `Lỗi: ${slotInfo.error}`;
+        el(`${prefix}Detail`).textContent = `Error: ${slotInfo.error}`;
       } else if (!slotInfo.alive) {
-        el(`${prefix}Detail`).textContent = "Đang chờ gói dữ liệu từ ESP32-S3...";
+        el(`${prefix}Detail`).textContent = "Waiting for ESP32-S3 packets...";
       } else {
         el(`${prefix}Detail`).textContent =
-          `Red=${slotInfo.raw_red} | IR=${slotInfo.raw_ir} | ${slotInfo.has_hw_ts ? "FIFO+TS" : "FW cũ"} | Rớt: ${slotInfo.dropped}`;
+          `Red=${slotInfo.raw_red} | IR=${slotInfo.raw_ir} | ${slotInfo.has_hw_ts ? "FIFO+TS" : "Legacy FW"} | Drop: ${slotInfo.dropped}`;
       }
 
       const chip = el(prefix);
@@ -1106,16 +1106,16 @@
       const st = el(`${prefix}State`);
       st.className = "badge";
       if (slotInfo.error) {
-        st.textContent = "Lỗi cổng";
+        st.textContent = "Port error";
         st.classList.add("bad");
       } else if (!slotInfo.alive) {
-        st.textContent = "Chờ gói";
+        st.textContent = "Waiting";
         st.classList.add("warn");
       } else if (slotInfo.finger_on) {
-        st.textContent = "Đã chạm tay";
+        st.textContent = "Finger detected";
         st.classList.add("ok");
       } else {
-        st.textContent = "Trống";
+        st.textContent = "Empty";
       }
 
       const assign = el(`${prefix}Assign`);
@@ -1184,33 +1184,33 @@
         const rTag = msg.ports_status.right_port ? `(${msg.ports_status.right_port})` : "";
         el("leftPortTag").textContent = lTag;
         el("rightPortTag").textContent = rTag;
-        el("legendIrLeft").textContent = `Tay Trái ${lTag}`;
-        el("legendIrRight").textContent = `Tay Phải ${rTag}`;
-        el("legendRedLeft").textContent = `Tay Trái ${lTag}`;
-        el("legendRedRight").textContent = `Tay Phải ${rTag}`;
+        el("legendIrLeft").textContent = `Left Hand ${lTag}`;
+        el("legendIrRight").textContent = `Right Hand ${rTag}`;
+        el("legendRedLeft").textContent = `Left Hand ${lTag}`;
+        el("legendRedRight").textContent = `Right Hand ${rTag}`;
       }
 
-      // Recording state (đếm ngược Delay -> Ghi mẫu -> Tự ngắt khi đủ thời gian)
+      // Recording state (Delay countdown -> Recording -> Auto-stop at target duration)
       const rec = msg.recording || { active: false };
       isRecording = Boolean(rec.active);
       const btnRec = el("btnRecord");
       const isDelayPhase = isRecording && rec.phase === "DELAY";
       if (isDelayPhase) {
         const rem = rec.delay_remaining_s ?? 0;
-        btnRec.textContent = `Hủy chờ (${rem}s)`;
-        el("footerRecord").textContent = `Chuẩn bị ghi mẫu: còn ${rem}s — giữ yên 2 tay trên cảm biến...`;
+        btnRec.textContent = `Cancel delay (${rem}s)`;
+        el("footerRecord").textContent = `Preparing to record: ${rem}s remaining — keep both hands steady...`;
       } else if (isRecording) {
         const tgt = rec.target_duration_s ? `/${rec.target_duration_s}s` : "s";
-        btnRec.textContent = `Dừng ghi (${rec.duration_s || 0}${tgt})`;
+        btnRec.textContent = `Stop recording (${rec.duration_s || 0}${tgt})`;
         el("footerRecord").textContent =
-          `Đang ghi: recordings/${rec.file} (${rec.samples} mẫu • ${rec.duration_s || 0}${tgt})`;
+          `Recording: recordings/${rec.file} (${rec.samples} samples • ${rec.duration_s || 0}${tgt})`;
       } else {
-        btnRec.textContent = "Ghi mẫu CSV";
+        btnRec.textContent = "Record CSV";
         if (rec.last_saved && rec.last_saved.file && rec.last_saved.file !== lastNotifiedFile) {
           lastNotifiedFile = rec.last_saved.file;
-          const tag = rec.last_saved.auto_stopped ? "Đã đủ thời gian — tự động lưu" : "Đã lưu";
+          const tag = rec.last_saved.auto_stopped ? "Target duration reached — auto-saved" : "Saved";
           el("footerRecord").textContent =
-            `${tag}: recordings/${rec.last_saved.file} (${rec.last_saved.samples} mẫu • ${rec.last_saved.duration_s}s)`;
+            `${tag}: recordings/${rec.last_saved.file} (${rec.last_saved.samples} samples • ${rec.last_saved.duration_s}s)`;
           refreshPorts();
         }
       }
@@ -1254,8 +1254,8 @@
         updateSqiBadge("rightSqiBadge", R.sqi_label);
 
         setMetric("bi_lat", B.peak_latency_ms, 1);
-        el("bi_lead").textContent = B.lead_text || "Chưa đủ dữ liệu";
-        el("biBeatsBadge").textContent = `${B.matched_beats || 0} nhịp khớp`;
+        el("bi_lead").textContent = B.lead_text || "Insufficient data";
+        el("biBeatsBadge").textContent = `${B.matched_beats || 0} matched beats`;
         setMetric("bi_corr", B.xcorr_r, 3);
         setMetric("bi_ppga", B.ppga_ratio_lr, 3);
         setMetric("bi_dhr", B.delta_hr_bpm, 1);
@@ -1265,9 +1265,9 @@
       if (msg.sync_info) {
         const si = msg.sync_info;
         el("footerSync").textContent =
-          `Đồng bộ: ${si.sync_mode} (${si.target_fs_hz} Hz) | Bộ đệm: ${si.buffer_sec || 40}s | Fs L/R: ${si.fs_left_hz}/${si.fs_right_hz} Hz | Đặc trưng: ${si.feature_window_sec}/${si.feature_window_target_sec || 20}s (trượt ${si.feature_step_sec || 4}s)`;
+          `Sync: ${si.sync_mode} (${si.target_fs_hz} Hz) | Buffer: ${si.buffer_sec || 40}s | Fs L/R: ${si.fs_left_hz}/${si.fs_right_hz} Hz | Window: ${si.feature_window_sec}/${si.feature_window_target_sec || 20}s (step ${si.feature_step_sec || 4}s)`;
       } else if (msg.state === "DISCONNECTED") {
-        el("footerSync").textContent = "Trạng thái đồng bộ: Chưa kết nối";
+        el("footerSync").textContent = "Sync status: Disconnected";
       }
     }
 

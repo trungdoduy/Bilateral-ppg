@@ -27,21 +27,23 @@ bilateral-ppg-monitor/
 │   ├── extract_bilateral_cycles.py     # Lightweight paired per-cycle bilateral extractor
 │   ├── analyze_stage1_metrics.py       # Reproduces Table 4.3 beat-to-beat Mean ± SD & filter study
 │   └── benchmark_runtime_raw.py        # 60 s raw COM logger (fs_actual, seq loss) + psutil CPU & WS latency
-├── recordings/                         # Five frozen pilot CSV recordings + _meta.json (original names preserved)
+├── recordings/                         # Five anonymized pilot CSV recordings + _meta.json (standardized English filenames)
 ├── stage1_metrics_summary.md           # Verified Stage 1 numerical tables from the 5 pilot CSVs
 ├── requirements.txt
 ├── .gitignore
 └── README.md
 ```
 
-### Script Rename Mapping (Vietnamese -> English)
+### Scripts Overview
 
-| Legacy Filename | Standardized English Filename | Role |
-| :--- | :--- | :--- |
-| `Xuất đặc trưng.py` | `scripts/run_web_monitor.py` | Launch local Web UI server (`web_monitor/server.py`) |
-| `Hien_thi_ban_ghi.py` | `scripts/plot_recording.py` | Plot & inspect a single synchronized recording |
-| `Dac_trung_cho_20s_PPG.py` | `scripts/extract_offline_features.py` | Comprehensive offline feature extraction (0.5–15 Hz) |
-| `Trích xuất 2 tay.py` | `scripts/extract_bilateral_cycles.py` | Quick paired bilateral cycle table & peak latency |
+| Script | Role |
+| :--- | :--- |
+| `scripts/run_web_monitor.py` | Launch local Web UI server (`web_monitor/server.py`) |
+| `scripts/plot_recording.py` | Plot & inspect a single synchronized recording |
+| `scripts/extract_offline_features.py` | Comprehensive offline feature extraction (0.5–15 Hz) |
+| `scripts/extract_bilateral_cycles.py` | Lightweight paired bilateral cycle table & peak latency |
+| `scripts/analyze_stage1_metrics.py` | Reproduce beat-to-beat Mean ± SD & filter bandwidth study |
+| `scripts/benchmark_runtime_raw.py` | 60 s raw COM logger (`fs_actual`, `seq` loss) + `psutil` CPU & WS latency |
 
 ---
 
@@ -69,14 +71,14 @@ Both channels (Left hand and Right hand) use identical wiring:
 
 ## 3. Experimental Recordings (`recordings/`)
 
-Original filenames are preserved verbatim so they match the Web UI screenshots in the report:
+Standardized English filenames for the five synchronized bilateral recordings (matching Table 4.2 in the report; `0_5_...` matches the Web UI screenshots verbatim):
 
-| ID | Filename | Duration / Samples | Posture (English Glossary) |
+| ID | Filename | Duration / Samples | Posture |
 | :--- | :--- | :--- | :--- |
 | 1 | `0_1_0_0_0_0_30s_20261205_220931.csv` | 30 s / 3,000 | Both hands resting on table (Trial 1) |
 | 2 | `0_2_0_0_0_0_30s_20261205_221019.csv` | 30 s / 3,000 | Both hands resting on table (Trial 2) |
-| 3 | `0_3_0_0_0_nang_tay_30s_20261205_221127.csv` | 30 s / 3,000 | Both hands elevated (`nang_tay` = elevated hands) |
-| 4 | `0_4_0_0_0_thap_tay_30s_20261205_221237.csv` | 30 s / 3,000 | Both hands lowered (`thap_tay` = lowered hands; `10–30 s` stable window) |
+| 3 | `0_3_0_0_0_elevated_30s_20261205_221127.csv` | 30 s / 3,000 | Both hands elevated |
+| 4 | `0_4_0_0_0_lowered_30s_20261205_221237.csv` | 30 s / 3,000 | Both hands lowered (`10–30 s` stable window) |
 | 5 | `0_5_0_0_0_0_60s_20261205_221445.csv` | 60 s / 6,000 | Both hands resting on table (60 s stability run) |
 
 All five files are synchronized onto a uniform `100.00 Hz` grid (`t_sync_s,red1,ir1,red2,ir2`), store uninverted 18-bit raw ADC counts (`polarity: "raw_uninverted"`), and contain zero personally identifiable subject fields (`0` placeholders in `_meta.json`).
